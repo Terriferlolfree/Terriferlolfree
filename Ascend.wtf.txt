@@ -1,0 +1,2938 @@
+-- Ascend.wtf - Full Script (Part 1/7: DogCorn Core & Menu Frame)
+
+local Settings = {
+	Accent = Color3.fromRGB(255, 0, 0),
+	Font = Enum.Font.SourceSans,
+	IsBackgroundTransparent = true,
+	Rounded = false,
+	Dim = false,
+
+	ItemColor = Color3.fromRGB(30, 30, 30),
+	BorderColor = Color3.fromRGB(45, 45, 45),
+	MinSize = Vector2.new(400, 370),
+	MaxSize = Vector2.new(400, 370)
+}
+
+local Menu = {}
+local Tabs = {}
+local Items = {}
+local EventObjects = {}
+local Notifications = {}
+
+local Scaling = {True = false, Origin = nil, Size = nil}
+local Dragging = {Gui = nil, True = false}
+local Draggables = {}
+local ToolTip = {Enabled = false, Content = "", Item = nil}
+
+local HotkeyRemoveKey = Enum.KeyCode.RightControl
+local Selected = {
+	Frame = nil,
+	Item = nil,
+	Offset = UDim2.new(),
+	Follow = false
+}
+local SelectedTab
+local SelectedTabLines = {}
+
+local wait = task.wait
+local delay = task.delay
+local spawn = task.spawn
+local protect_gui = function(Gui, Parent)
+	if gethui and syn and syn.protect_gui then
+		Gui.Parent = gethui()
+	elseif not gethui and syn and syn.protect_gui then
+		syn.protect_gui(Gui)
+		Gui.Parent = Parent
+	else
+		Gui.Parent = Parent
+	end
+end
+
+local CoreGui = game:GetService("CoreGui")
+local UserInput = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local TextService = game:GetService("TextService")
+local TweenService = game:GetService("TweenService")
+
+local __Menu = {}
+setmetatable(Menu, {
+	__index = function(self, Key) return __Menu[Key] end,
+	__newindex = function(self, Key, Value)
+		__Menu[Key] = Value
+		if Key == "Hue" or Key == "ScreenSize" then return end
+		for _, Object in pairs(EventObjects) do Object:Update() end
+		for _, Notification in pairs(Notifications) do Notification:Update() end
+	end
+})
+
+Menu.Accent = Settings.Accent
+Menu.Font = Settings.Font
+Menu.IsBackgroundTransparent = Settings.IsBackgroundTransparent
+Menu.Rounded = Settings.IsRounded
+Menu.Dim = Settings.IsDim
+Menu.ItemColor = Settings.ItemColor
+Menu.BorderColor = Settings.BorderColor
+Menu.MinSize = Settings.MinSize
+Menu.MaxSize = Settings.MaxSize
+
+Menu.Hue = 0
+Menu.IsVisible = false
+Menu.ScreenSize = Vector2.new()
+
+local function AddEventListener(self: GuiObject, Update: any)
+	table.insert(EventObjects, {
+		self = self,
+		Update = Update
+	})
+end
+
+local function CreateCorner(Parent: Instance, Pixels: number): UICorner
+	local UICorner = Instance.new("UICorner")
+	UICorner.Name = "Corner"
+	UICorner.Parent = Parent
+	return UICorner
+end
+
+local function CreateStroke(Parent: Instance, Color: Color3, Thickness: number, Transparency: number): UIStroke
+	local UIStroke = Instance.new("UIStroke")
+	UIStroke.Name = "Stroke"
+	UIStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	UIStroke.LineJoinMode = Enum.LineJoinMode.Miter
+	UIStroke.Color = Color or Color3.new()
+	UIStroke.Thickness = Thickness or 1
+	UIStroke.Transparency = Transparency or 0
+	UIStroke.Enabled = true
+	UIStroke.Parent = Parent
+	return UIStroke
+end
+
+local function CreateLine(Parent: Instance, Size: UDim2, Position: UDim2, Color: Color3): Frame
+	local Line = Instance.new("Frame")
+	Line.Name = "Line"
+	Line.BackgroundColor3 = typeof(Color) == "Color3" and Color or Menu.Accent
+	Line.BorderSizePixel = 0
+	Line.Size = Size or UDim2.new(1, 0, 0, 1)
+	Line.Position = Position or UDim2.new()
+	Line.Parent = Parent
+
+	if Line.BackgroundColor3 == Menu.Accent then
+		AddEventListener(Line, function() Line.BackgroundColor3 = Menu.Accent end)
+	end
+
+	return Line
+end
+
+local function CreateLabel(Parent: Instance, Name: string, Text: string, Size: UDim2, Position: UDim2): TextLabel
+	local Label = Instance.new("TextLabel")
+	Label.Name = Name
+	Label.BackgroundTransparency = 1
+	Label.Size = Size or UDim2.new(1, 0, 0, 15)
+	Label.Position = Position or UDim2.new()
+	Label.Font = Enum.Font.SourceSans
+	Label.Text = Text or ""
+	Label.TextColor3 = Color3.new(1, 1, 1)
+	Label.TextSize = 14
+	Label.TextXAlignment = Enum.TextXAlignment.Left
+	Label.Parent = Parent
+	return Label
+end
+
+local function UpdateSelected(Frame: Instance, Item: any, Offset: UDim2)
+	local Selected_Frame = Selected.Frame
+	if Selected_Frame then
+		Selected_Frame.Visible = false
+		Selected_Frame.Parent = nil
+	end
+
+	Selected = {}
+
+	if Frame then
+		if Selected_Frame == Frame then return end
+		Selected = {
+			Frame = Frame,
+			Item = Item,
+			Offset = Offset
+		}
+
+		Frame.ZIndex = 3
+		Frame.Visible = true
+		Frame.Parent = Menu.Screen
+	end
+end
+
+local function SetDraggable(self: GuiObject)
+	table.insert(Draggables, self)
+	local DragOrigin
+	local GuiOrigin
+
+	self.InputBegan:Connect(function(Input: InputObject, Process: boolean)
+		if (not Dragging.Gui and not Dragging.True) and (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
+			for _, v in ipairs(Draggables) do
+				v.ZIndex = 1
+			end
+			self.ZIndex = 2
+
+			Dragging = {Gui = self, True = true}
+			DragOrigin = Vector2.new(Input.Position.X, Input.Position.Y)
+			GuiOrigin = self.Position
+		end
+	end)
+
+	UserInput.InputChanged:Connect(function(Input: InputObject, Process: boolean)
+		if Dragging.Gui ~= self then return end
+		if not (UserInput:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) or Input.UserInputType == Enum.UserInputType.Touch) then
+			Dragging = {Gui = nil, True = false}
+			return
+		end
+		if (Input.UserInputType == Enum.UserInputType.MouseMovement or Input.UserInputType == Enum.UserInputType.Touch) then
+			local Delta = Vector2.new(Input.Position.X, Input.Position.Y) - DragOrigin
+			local ScreenSize = Menu.ScreenSize
+
+			local ScaleX = (ScreenSize.X * GuiOrigin.X.Scale)
+			local ScaleY = (ScreenSize.Y * GuiOrigin.Y.Scale)
+			local OffsetX = math.clamp(GuiOrigin.X.Offset + Delta.X + ScaleX, 0, math.max(0, ScreenSize.X - self.AbsoluteSize.X))
+			local OffsetY = math.clamp(GuiOrigin.Y.Offset + Delta.Y + ScaleY, -36, math.max(-36, ScreenSize.Y - self.AbsoluteSize.Y))
+
+			self.Position = UDim2.fromOffset(OffsetX, OffsetY)
+		end
+	end)
+end
+
+Menu.Screen = Instance.new("ScreenGui")
+Menu.Screen.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+protect_gui(Menu.Screen, CoreGui)
+Menu.ScreenSize = Menu.Screen.AbsoluteSize
+
+local Menu_Frame = Instance.new("Frame")
+local MenuScaler_Button = Instance.new("TextButton")
+local Title_Label = Instance.new("TextLabel")
+local Icon_Image = Instance.new("ImageLabel")
+local TabHandler_Frame = Instance.new("Frame")
+local TabIndex_Frame = Instance.new("Frame")
+local Tabs_Frame = Instance.new("Frame")
+
+local Notifications_Frame = Instance.new("Frame")
+local ToolTip_Label = Instance.new("TextLabel")
+local Modal = Instance.new("TextButton")
+
+Menu_Frame.Name = "Menu"
+Menu_Frame.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+Menu_Frame.BorderColor3 = Color3.fromRGB(40, 40, 40)
+Menu_Frame.BorderMode = Enum.BorderMode.Inset
+Menu_Frame.Position = UDim2.new(0.5, -200, 0.5, -185)
+Menu_Frame.Size = UDim2.new(0, 400, 0, 370)
+Menu_Frame.Visible = false
+Menu_Frame.Parent = Menu.Screen
+CreateStroke(Menu_Frame, Color3.new(), 2)
+CreateLine(Menu_Frame, UDim2.new(1, -8, 0, 1), UDim2.new(0, 4, 0, 15))
+SetDraggable(Menu_Frame)
+
+MenuScaler_Button.Name = "MenuScaler"
+MenuScaler_Button.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+MenuScaler_Button.BorderColor3 = Color3.fromRGB(40, 40, 40)
+MenuScaler_Button.BorderSizePixel = 0
+MenuScaler_Button.Position = UDim2.new(1, -15, 1, -15)
+MenuScaler_Button.Size = UDim2.fromOffset(15, 15)
+MenuScaler_Button.Font = Enum.Font.SourceSans
+MenuScaler_Button.Text = ""
+MenuScaler_Button.TextColor3 = Color3.new(1, 1, 1)
+MenuScaler_Button.TextSize = 14
+MenuScaler_Button.AutoButtonColor = false
+MenuScaler_Button.Parent = Menu_Frame
+MenuScaler_Button.InputBegan:Connect(function(Input, Process)
+	if Process then return end
+	if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
+		UpdateSelected()
+		Scaling = {
+			True = true,
+			Origin = Vector2.new(Input.Position.X, Input.Position.Y),
+			Size = Menu_Frame.AbsoluteSize - Vector2.new(0, 36)
+		}
+	end
+end)
+MenuScaler_Button.InputEnded:Connect(function(Input, Process)
+	if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
+		UpdateSelected()
+		Scaling = {
+			True = false,
+			Origin = nil,
+			Size = nil
+		}
+	end
+end)
+
+Icon_Image.Name = "Icon"
+Icon_Image.BackgroundTransparency = 1
+Icon_Image.Position = UDim2.new(0, 5, 0, 0)
+Icon_Image.Size = UDim2.fromOffset(15, 15)
+Icon_Image.Image = "rbxassetid://0"
+Icon_Image.Visible = false
+Icon_Image.Parent = Menu_Frame
+
+Title_Label.Name = "Title"
+Title_Label.BackgroundTransparency = 1
+Title_Label.Position = UDim2.new(0, 5, 0, 0)
+Title_Label.Size = UDim2.new(1, -10, 0, 15)
+Title_Label.Font = Enum.Font.SourceSans
+Title_Label.Text = ""
+Title_Label.TextColor3 = Color3.new(1, 1, 1)
+Title_Label.TextSize = 14
+Title_Label.TextXAlignment = Enum.TextXAlignment.Left
+Title_Label.RichText = true
+Title_Label.Parent = Menu_Frame
+
+TabHandler_Frame.Name = "TabHandler"
+TabHandler_Frame.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+TabHandler_Frame.BorderColor3 = Color3.fromRGB(40, 40, 40)
+TabHandler_Frame.BorderMode = Enum.BorderMode.Inset
+TabHandler_Frame.Position = UDim2.new(0, 4, 0, 19)
+TabHandler_Frame.Size = UDim2.new(1, -8, 1, -25)
+TabHandler_Frame.Parent = Menu_Frame
+CreateStroke(TabHandler_Frame, Color3.new(), 2)
+
+TabIndex_Frame.Name = "TabIndex"
+TabIndex_Frame.BackgroundTransparency = 1
+TabIndex_Frame.Position = UDim2.new(0, 1, 0, 1)
+TabIndex_Frame.Size = UDim2.new(1, -2, 0, 20)
+TabIndex_Frame.Parent = TabHandler_Frame
+
+Tabs_Frame.Name = "Tabs"
+Tabs_Frame.BackgroundTransparency = 1
+Tabs_Frame.Position = UDim2.new(0, 1, 0, 26)
+Tabs_Frame.Size = UDim2.new(1, -2, 1, -25)
+Tabs_Frame.Parent = TabHandler_Frame
+
+Notifications_Frame.Name = "Notifications"
+Notifications_Frame.BackgroundTransparency = 1
+Notifications_Frame.Size = UDim2.new(1, 0, 1, 36)
+Notifications_Frame.Position = UDim2.fromOffset(0, -36)
+Notifications_Frame.ZIndex = 5
+Notifications_Frame.Parent = Menu.Screen
+
+ToolTip_Label.Name = "ToolTip"
+ToolTip_Label.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+ToolTip_Label.BorderColor3 = Menu.BorderColor
+ToolTip_Label.BorderMode = Enum.BorderMode.Inset
+ToolTip_Label.AutomaticSize = Enum.AutomaticSize.XY
+ToolTip_Label.Size = UDim2.fromOffset(0, 0, 0, 15)
+ToolTip_Label.Text = ""
+ToolTip_Label.TextSize = 14
+ToolTip_Label.Font = Enum.Font.SourceSans
+ToolTip_Label.TextColor3 = Color3.new(1, 1, 1)
+ToolTip_Label.ZIndex = 5
+ToolTip_Label.Visible = false
+ToolTip_Label.Parent = Menu.Screen
+CreateStroke(ToolTip_Label, Color3.new(), 1)
+AddEventListener(ToolTip_Label, function()
+	ToolTip_Label.BorderColor3 = Menu.BorderColor
+end)
+
+Modal.Name = "Modal"
+Modal.BackgroundTransparency = 1
+Modal.Modal = true
+Modal.Text = ""
+Modal.Parent = Menu_Frame
+
+SelectedTabLines.Left = CreateLine(nil, UDim2.new(0, 1, 1, 0), UDim2.new(), Color3.new())
+SelectedTabLines.Right = CreateLine(nil, UDim2.new(0, 1, 1, 0), UDim2.new(1, -1, 0, 0), Color3.new())
+SelectedTabLines.Bottom = CreateLine(TabIndex_Frame, UDim2.new(), UDim2.new(0, 0, 1, 0), Color3.new())
+SelectedTabLines.Bottom2 = CreateLine(TabIndex_Frame, UDim2.new(), UDim2.new(), Color3.new())
+-- Ascend.wtf - Full Script (Part 2/7: Tabs, Containers & Basic Controls)
+
+local function GetDictionaryLength(Dictionary: table)
+	local Length = 0
+	for _ in pairs(Dictionary) do
+		Length += 1
+	end
+	return Length
+end
+
+local function UpdateSelectedTabLines(Tab: any)
+	if not Tab then return end
+
+	SelectedTabLines.Left.Visible = Tab.Button.AbsolutePosition.X > Tab.self.AbsolutePosition.X
+	SelectedTabLines.Right.Visible = (Tab.Button.AbsolutePosition.X + Tab.Button.AbsoluteSize.X) < (Tab.self.AbsolutePosition.X + Tab.self.AbsoluteSize.X)
+
+	SelectedTabLines.Left.Parent = Tab.Button
+	SelectedTabLines.Right.Parent = Tab.Button
+
+	local FRAME_POSITION = Tab.self.AbsolutePosition
+	local BUTTON_POSITION = Tab.Button.AbsolutePosition
+	local BUTTON_SIZE = Tab.Button.AbsoluteSize
+	local LENGTH = BUTTON_POSITION.X - FRAME_POSITION.X
+	local OFFSET = (BUTTON_POSITION.X + BUTTON_SIZE.X) - FRAME_POSITION.X
+
+	SelectedTabLines.Bottom.Size = UDim2.new(0, LENGTH + 1, 0, 1)
+	SelectedTabLines.Bottom2.Size = UDim2.new(1, -OFFSET, 0, 1)
+	SelectedTabLines.Bottom2.Position = UDim2.new(0, OFFSET, 1, 0)
+end
+
+local function UpdateTabs()
+	local count = GetDictionaryLength(Tabs)
+	if count == 0 then return end
+	for _, Tab in pairs(Tabs) do
+		Tab.Button.Size = UDim2.new(1 / count, 0, 1, 0)
+		Tab.Button.Position = UDim2.new((1 / count) * (Tab.Index - 1), 0, 0, 0)
+	end
+	UpdateSelectedTabLines(SelectedTab)
+end
+
+local function GetTab(Tab_Name: string): any
+	assert(Tab_Name, "NO TAB_NAME GIVEN")
+	return Tabs[Tab_Name]
+end
+
+local function ChangeTab(Tab_Name: string)
+	assert(Tabs[Tab_Name], "Tab \"" .. tostring(Tab_Name) .. "\" does not exist!")
+	for _, Tab in pairs(Tabs) do
+		Tab.self.Visible = false
+		Tab.Button.BackgroundColor3 = Menu.ItemColor
+		Tab.Button.TextColor3 = Color3.fromRGB(205, 205, 205)
+	end
+	local Tab = GetTab(Tab_Name)
+	Tab.self.Visible = true
+	Tab.Button.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+	Tab.Button.TextColor3 = Color3.new(1, 1, 1)
+
+	SelectedTab = Tab
+	UpdateSelected()
+	UpdateSelectedTabLines(Tab)
+end
+
+local function GetContainer(Tab_Name: string, Container_Name: string): any
+	assert(Tab_Name, "NO TAB_NAME GIVEN")
+	assert(Container_Name, "NO CONTAINER NAME GIVEN")
+	return GetTab(Tab_Name)[Container_Name]
+end
+
+local function CheckItemIndex(Item_Index: number, Method: string)
+	assert(typeof(Item_Index) == "number", "invalid argument #1 to '" .. Method .. "' (number expected, got " .. typeof(Item_Index) .. ")")
+	assert(Item_Index <= #Items and Item_Index > 0, "invalid argument #1 to '" .. Method .. "' (index out of range")
+end
+
+function Menu:GetItem(Index: number): any
+	CheckItemIndex(Index, "GetItem")
+	return Items[Index]
+end
+
+function Menu:FindItem(Tab_Name: string, Container_Name: string, Class_Name: string, Name: string): any
+	for Index, Item in ipairs(Items) do
+		if Item.Tab == Tab_Name and Item.Container == Container_Name then
+			if Item.Name == Name and (Item.Class == Class_Name) then
+				return Menu:GetItem(Index)
+			end
+		end
+	end
+	return error("Item " .. tostring(Name) .. " was not found")
+end
+
+function Menu:SetTitle(Name: string)
+	Title_Label.Text = tostring(Name)
+end
+
+function Menu:SetIcon(Icon: string)
+	if typeof(Icon) == "string" or typeof(Icon) == "number" then
+		Title_Label.Position = UDim2.fromOffset(20, 0)
+		Title_Label.Size = UDim2.new(1, -40, 0, 15)
+		Icon_Image.Image = "rbxassetid://" .. string.gsub(tostring(Icon), "rbxassetid://", "")
+		Icon_Image.Visible = true
+	else
+		Title_Label.Position = UDim2.fromOffset(5, 0)
+		Title_Label.Size = UDim2.new(1, -10, 0, 15)
+		Icon_Image.Image = ""
+		Icon_Image.Visible = false
+	end
+end
+
+function Menu:SetSize(Size: any)
+	local targetSize = typeof(Size) == "Vector2" and Size or typeof(Size) == "UDim2" and Vector2.new(Size.X.Offset, Size.Y.Offset) or Menu.MinSize
+	local X = math.clamp(targetSize.X, Menu.MinSize.X, Menu.MaxSize.X)
+	local Y = math.clamp(targetSize.Y, Menu.MinSize.Y, Menu.MaxSize.Y)
+
+	Menu_Frame.Size = UDim2.fromOffset(X, Y)
+	UpdateTabs()
+end
+
+function Menu:SetVisible(Visible: boolean)
+	local IsVisible = typeof(Visible) == "boolean" and Visible
+	Menu_Frame.Visible = IsVisible
+	Menu.IsVisible = IsVisible
+	if IsVisible == false then
+		UpdateSelected()
+	end
+end
+
+function Menu:SetTab(Tab_Name: string)
+	ChangeTab(Tab_Name)
+end
+
+function Menu:SetToolTip(Enabled: boolean, Content: string, Item: Instance)
+	ToolTip = {
+		Enabled = Enabled,
+		Content = Content,
+		Item = Item
+	}
+	ToolTip_Label.Visible = Enabled
+end
+
+function Menu.Line(Parent: Instance, Size: UDim2, Position: UDim2): any
+	return {self = CreateLine(Parent, Size, Position), Class = "Line"}
+end
+
+function Menu.Tab(Tab_Name: string): any
+	assert(Tab_Name and typeof(Tab_Name) == "string", "TAB_NAME REQUIRED")
+	if Tabs[Tab_Name] then return error("TAB_NAME '" .. tostring(Tab_Name) .. "' ALREADY EXISTS") end
+	local Frame = Instance.new("Frame")
+	local Button = Instance.new("TextButton")
+
+	local Tab = {self = Frame, Button = Button}
+	Tab.Class = "Tab"
+	Tab.Index = GetDictionaryLength(Tabs) + 1
+
+	local function CreateSide(Side: string)
+		local SideFrame = Instance.new("ScrollingFrame")
+		local ListLayout = Instance.new("UIListLayout")
+
+		SideFrame.Name = Side
+		SideFrame.Active = true
+		SideFrame.BackgroundTransparency = 1
+		SideFrame.BorderSizePixel = 0
+		SideFrame.Size = Side == "Middle" and UDim2.new(1, -10, 1, -10) or UDim2.new(0.5, -10, 1, -10)
+		SideFrame.Position = (Side == "Left" and UDim2.fromOffset(5, 5)) or (Side == "Right" and UDim2.new(0.5, 5, 0, 5)) or UDim2.fromOffset(5, 5)
+		SideFrame.CanvasSize = UDim2.new(0, 0, 0, -10)
+		SideFrame.ScrollBarThickness = 2
+		SideFrame.ScrollBarImageColor3 = Menu.Accent
+		SideFrame.Parent = Tab.self
+		AddEventListener(SideFrame, function()
+			SideFrame.ScrollBarImageColor3 = Menu.Accent
+		end)
+		SideFrame:GetPropertyChangedSignal("CanvasPosition"):Connect(UpdateSelected)
+
+		ListLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+		ListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		ListLayout.Padding = UDim.new(0, 10)
+		ListLayout.Parent = SideFrame
+	end
+
+	Button.Name = "Button"
+	Button.BackgroundColor3 = Menu.ItemColor
+	Button.BorderSizePixel = 0
+	Button.Font = Enum.Font.SourceSans
+	Button.Text = Tab_Name
+	Button.TextColor3 = Color3.fromRGB(205, 205, 205)
+	Button.TextSize = 14
+	Button.Parent = TabIndex_Frame
+	AddEventListener(Button, function()
+		Button.BackgroundColor3 = Menu.ItemColor
+		Button.BorderColor3 = Menu.BorderColor
+	end)
+	Button.MouseButton1Click:Connect(function()
+		ChangeTab(Tab_Name)
+	end)
+
+	Frame.Name = Tab_Name .. "Tab"
+	Frame.BackgroundTransparency = 1
+	Frame.Size = UDim2.new(1, 0, 1, 0)
+	Frame.Visible = false
+	Frame.Parent = Tabs_Frame
+
+	CreateSide("Middle")
+	CreateSide("Left")
+	CreateSide("Right")
+
+	Tabs[Tab_Name] = Tab
+	ChangeTab(Tab_Name)
+	UpdateTabs()
+	return Tab
+end
+
+function Menu.Container(Tab_Name: string, Container_Name: string, Side: string): any
+	local Tab = GetTab(Tab_Name)
+	assert(typeof(Tab_Name) == "string", "TAB_NAME REQUIRED")
+	if Tab[Container_Name] then return error("CONTAINER_NAME '" .. tostring(Container_Name) .. "' ALREADY EXISTS") end
+	Side = Side or "Left"
+
+	local Frame = Instance.new("Frame")
+	local Label = CreateLabel(Frame, "Title", Container_Name, UDim2.fromOffset(206, 15), UDim2.fromOffset(5, 0))
+	local Line = CreateLine(Frame, UDim2.new(1, -10, 0, 1), UDim2.fromOffset(5, 15))
+
+	local Container = {self = Frame, Height = 0}
+	Container.Class = "Container"
+	Container.Visible = true
+
+	function Container:SetLabel(Name: string)
+		Label.Text = tostring(Name)
+	end
+
+	function Container:SetVisible(Visible: boolean)
+		if typeof(Visible) ~= "boolean" or self.Visible == Visible then return end
+		Frame.Visible = Visible
+		self.Visible = Visible
+		self:UpdateSize(Visible and 25 or -25, Frame)
+	end
+
+	function Container:UpdateSize(Height: number, Item: GuiObject)
+		self.Height += Height
+		Frame.Size += UDim2.fromOffset(0, Height)
+		Tab.self[Side].CanvasSize += UDim2.fromOffset(0, Height)
+
+		if Item then
+			local ItemY = Item.AbsolutePosition.Y
+			if math.sign(Height) == 1 then
+				ItemY -= 1
+			end
+			for _, item in ipairs(Frame:GetChildren()) do
+				if item == Label or item == Line or item == Item then continue end
+				if item:IsA("GuiObject") and item.AbsolutePosition.Y > ItemY then
+					item.Position += UDim2.fromOffset(0, Height)
+				end
+			end
+		end
+	end
+
+	function Container:GetHeight(): number
+		return self.Height
+	end
+
+	Frame.Name = "Container"
+	Frame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+	Frame.BorderColor3 = Color3.new()
+	Frame.BorderMode = Enum.BorderMode.Inset
+	Frame.Size = UDim2.new(1, -6, 0, 0)
+	Frame.Parent = Tab.self[Side]
+
+	Container:UpdateSize(25)
+	Tab.self[Side].CanvasSize += UDim2.fromOffset(0, 10)
+	Tab[Container_Name] = Container
+	return Container
+end
+
+function Menu.Label(Tab_Name: string, Container_Name: string, Name: string, ToolTip: string): number
+	local Container = GetContainer(Tab_Name, Container_Name)
+	local GuiLabel = CreateLabel(Container.self, "Label", Name, nil, UDim2.fromOffset(20, Container:GetHeight()))
+
+	GuiLabel.MouseEnter:Connect(function()
+		if ToolTip then Menu:SetToolTip(true, ToolTip, GuiLabel) end
+	end)
+	GuiLabel.MouseLeave:Connect(function()
+		if ToolTip then Menu:SetToolTip(false) end
+	end)
+
+	local LabelObj = {
+		self = GuiLabel,
+		Name = Name,
+		Class = "Label",
+		Index = #Items + 1,
+		Tab = Tab_Name,
+		Container = Container_Name
+	}
+
+	function LabelObj:SetLabel(txt: string)
+		GuiLabel.Text = tostring(txt)
+	end
+
+	function LabelObj:SetVisible(Visible: boolean)
+		if typeof(Visible) ~= "boolean" or GuiLabel.Visible == Visible then return end
+		GuiLabel.Visible = Visible
+		Container:UpdateSize(Visible and 20 or -20, GuiLabel)
+	end
+
+	Container:UpdateSize(20)
+	table.insert(Items, LabelObj)
+	return #Items
+end
+
+function Menu.Button(Tab_Name: string, Container_Name: string, Name: string, Callback: any, ToolTip: string): number
+	local Container = GetContainer(Tab_Name, Container_Name)
+	local GuiButton = Instance.new("TextButton")
+
+	local Button = {
+		self = GuiButton,
+		Name = Name,
+		Class = "Button",
+		Tab = Tab_Name,
+		Container = Container_Name,
+		Index = #Items + 1,
+		Callback = typeof(Callback) == "function" and Callback or function() end
+	}
+
+	function Button:SetLabel(txt: string)
+		GuiButton.Text = tostring(txt)
+	end
+
+	function Button:SetVisible(Visible: boolean)
+		if typeof(Visible) ~= "boolean" or GuiButton.Visible == Visible then return end
+		GuiButton.Visible = Visible
+		Container:UpdateSize(Visible and 25 or -25, GuiButton)
+	end
+
+	GuiButton.Name = "Button"
+	GuiButton.BackgroundColor3 = Menu.ItemColor
+	GuiButton.BorderColor3 = Menu.BorderColor
+	GuiButton.BorderMode = Enum.BorderMode.Inset
+	GuiButton.Position = UDim2.fromOffset(20, Container:GetHeight())
+	GuiButton.Size = UDim2.new(1, -50, 0, 20)
+	GuiButton.Font = Enum.Font.SourceSansSemibold
+	GuiButton.Text = Name
+	GuiButton.TextColor3 = Color3.new(1, 1, 1)
+	GuiButton.TextSize = 14
+	GuiButton.TextTruncate = Enum.TextTruncate.AtEnd
+	GuiButton.Parent = Container.self
+	CreateStroke(GuiButton, Color3.new(), 1)
+	AddEventListener(GuiButton, function()
+		GuiButton.BackgroundColor3 = Menu.ItemColor
+		GuiButton.BorderColor3 = Menu.BorderColor
+	end)
+	GuiButton.MouseButton1Click:Connect(function()
+		Button.Callback()
+	end)
+	GuiButton.MouseEnter:Connect(function()
+		if ToolTip then Menu:SetToolTip(true, ToolTip, GuiButton) end
+	end)
+	GuiButton.MouseLeave:Connect(function()
+		Menu:SetToolTip(false)
+	end)
+
+	Container:UpdateSize(25)
+	table.insert(Items, Button)
+	return #Items
+end
+
+function Menu.TextBox(Tab_Name: string, Container_Name: string, Name: string, Value: string, Callback: any, ToolTip: string): number
+	local Container = GetContainer(Tab_Name, Container_Name)
+	local Label = CreateLabel(Container.self, "TextBox", Name, nil, UDim2.fromOffset(20, Container:GetHeight()))
+	local GuiTextBox = Instance.new("TextBox")
+
+	local TextBox = {
+		self = GuiTextBox,
+		Name = Name,
+		Class = "TextBox",
+		Tab = Tab_Name,
+		Container = Container_Name,
+		Index = #Items + 1,
+		Value = typeof(Value) == "string" and Value or "",
+		Callback = typeof(Callback) == "function" and Callback or function() end
+	}
+
+	function TextBox:SetLabel(txt: string)
+		Label.Text = tostring(txt)
+	end
+
+	function TextBox:SetVisible(Visible: boolean)
+		if typeof(Visible) ~= "boolean" or Label.Visible == Visible then return end
+		Label.Visible = Visible
+		Container:UpdateSize(Visible and 45 or -45, Label)
+	end
+
+	function TextBox:GetValue(): string
+		return self.Value
+	end
+
+	function TextBox:SetValue(val: string)
+		self.Value = tostring(val)
+		GuiTextBox.Text = self.Value
+	end
+
+	GuiTextBox.Name = "TextBox"
+	GuiTextBox.BackgroundColor3 = Menu.ItemColor
+	GuiTextBox.BorderColor3 = Menu.BorderColor
+	GuiTextBox.BorderMode = Enum.BorderMode.Inset
+	GuiTextBox.Position = UDim2.fromOffset(0, 20)
+	GuiTextBox.Size = UDim2.new(1, -50, 0, 20)
+	GuiTextBox.Font = Enum.Font.SourceSansSemibold
+	GuiTextBox.Text = TextBox.Value
+	GuiTextBox.TextColor3 = Color3.new(1, 1, 1)
+	GuiTextBox.TextSize = 14
+	GuiTextBox.ClearTextOnFocus = false
+	GuiTextBox.ClipsDescendants = true
+	GuiTextBox.Parent = Label
+	CreateStroke(GuiTextBox, Color3.new(), 1)
+	AddEventListener(GuiTextBox, function()
+		GuiTextBox.BackgroundColor3 = Menu.ItemColor
+		GuiTextBox.BorderColor3 = Menu.BorderColor
+	end)
+	GuiTextBox.FocusLost:Connect(function()
+		TextBox.Value = GuiTextBox.Text
+		TextBox.Callback(GuiTextBox.Text)
+	end)
+
+	Container:UpdateSize(45)
+	table.insert(Items, TextBox)
+	return #Items
+end
+
+function Menu.CheckBox(Tab_Name: string, Container_Name: string, Name: string, Boolean: boolean, Callback: any, ToolTip: string): number
+	local Container = GetContainer(Tab_Name, Container_Name)
+	local Label = CreateLabel(Container.self, "CheckBox", Name, nil, UDim2.fromOffset(20, Container:GetHeight()))
+	local Button = Instance.new("TextButton")
+
+	local CheckBox = {
+		self = Label,
+		Name = Name,
+		Class = "CheckBox",
+		Tab = Tab_Name,
+		Container = Container_Name,
+		Index = #Items + 1,
+		Value = typeof(Boolean) == "boolean" and Boolean or false,
+		Callback = typeof(Callback) == "function" and Callback or function() end
+	}
+
+	function CheckBox:Update(Value: boolean)
+		self.Value = typeof(Value) == "boolean" and Value
+		Button.BackgroundColor3 = self.Value and Menu.Accent or Menu.ItemColor
+	end
+
+	function CheckBox:SetLabel(txt: string)
+		Label.Text = tostring(txt)
+	end
+
+	function CheckBox:SetVisible(Visible: boolean)
+		if typeof(Visible) ~= "boolean" or Label.Visible == Visible then return end
+		Label.Visible = Visible
+		Container:UpdateSize(Visible and 20 or -20, Label)
+	end
+
+	function CheckBox:GetValue(): boolean
+		return self.Value
+	end
+
+	function CheckBox:SetValue(Value: boolean)
+		self:Update(Value)
+	end
+
+	Button.BackgroundColor3 = Menu.ItemColor
+	Button.BorderColor3 = Color3.new()
+	Button.Position = UDim2.fromOffset(-14, 4)
+	Button.Size = UDim2.fromOffset(8, 8)
+	Button.Text = ""
+	Button.Parent = Label
+	AddEventListener(Button, function()
+		Button.BackgroundColor3 = CheckBox.Value and Menu.Accent or Menu.ItemColor
+	end)
+	Button.MouseButton1Click:Connect(function()
+		CheckBox:Update(not CheckBox.Value)
+		CheckBox.Callback(CheckBox.Value)
+	end)
+
+	CheckBox:Update(CheckBox.Value)
+	Container:UpdateSize(20)
+	table.insert(Items, CheckBox)
+	return #Items
+end
+-- Ascend.wtf - Full Script (Part 3/7: Hotkeys, Sliders & ColorPicker)
+
+function Menu.Hotkey(Tab_Name: string, Container_Name: string, Name: string, Key: any, Callback: any, ToolTip: string): number
+	local Container = GetContainer(Tab_Name, Container_Name)
+	local Label = CreateLabel(Container.self, "Hotkey", Name, nil, UDim2.fromOffset(20, Container:GetHeight()))
+	local Button = Instance.new("TextButton")
+	local Selected_Hotkey = Instance.new("Frame")
+	local HotkeyToggle = Instance.new("TextButton")
+	local HotkeyHold = Instance.new("TextButton")
+
+	local Hotkey = {
+		self = Label,
+		Name = Name,
+		Class = "Hotkey",
+		Tab = Tab_Name,
+		Container = Container_Name,
+		Index = #Items + 1,
+		Key = typeof(Key) == "EnumItem" and Key or nil,
+		Callback = typeof(Callback) == "function" and Callback or function() end,
+		Editing = false,
+		Mode = "Toggle"
+	}
+
+	function Hotkey:Update(Input: any, Mode: string)
+		Button.Text = Input and string.format("[%s]", Input.Name) or "[None]"
+		self.Key = Input
+		self.Mode = Mode or "Toggle"
+		self.Editing = false
+	end
+
+	function Hotkey:SetLabel(txt: string) Label.Text = tostring(txt) end
+	function Hotkey:SetVisible(Visible: boolean)
+		if typeof(Visible) ~= "boolean" or Label.Visible == Visible then return end
+		Label.Visible = Visible
+		Container:UpdateSize(Visible and 20 or -20, Label)
+	end
+	function Hotkey:GetValue(): any return self.Key, self.Mode end
+	function Hotkey:SetValue(k: any, m: string) self:Update(k, m) end
+
+	Button.Name = "Hotkey"
+	Button.BackgroundTransparency = 1
+	Button.Position = UDim2.new(1, -100, 0, 4)
+	Button.Size = UDim2.fromOffset(75, 8)
+	Button.Font = Enum.Font.SourceSans
+	Button.Text = Key and "[" .. Key.Name .. "]" or "[None]"
+	Button.TextColor3 = Color3.new(1, 1, 1)
+	Button.TextSize = 12
+	Button.TextXAlignment = Enum.TextXAlignment.Right
+	Button.Parent = Label
+
+	Selected_Hotkey.Name = "Selected_Hotkey"
+	Selected_Hotkey.Visible = false
+	Selected_Hotkey.BackgroundColor3 = Menu.ItemColor
+	Selected_Hotkey.BorderColor3 = Menu.BorderColor
+	Selected_Hotkey.Position = UDim2.fromOffset(200, 100)
+	Selected_Hotkey.Size = UDim2.fromOffset(100, 30)
+	Selected_Hotkey.Parent = nil
+	CreateStroke(Selected_Hotkey, Color3.new(), 1)
+
+	HotkeyToggle.Parent = Selected_Hotkey
+	HotkeyToggle.BackgroundColor3 = Menu.ItemColor
+	HotkeyToggle.BorderSizePixel = 0
+	HotkeyToggle.Size = UDim2.new(1, 0, 0, 13)
+	HotkeyToggle.Font = Enum.Font.SourceSans
+	HotkeyToggle.Text = "Toggle"
+	HotkeyToggle.TextColor3 = Menu.Accent
+	HotkeyToggle.TextSize = 14
+	HotkeyToggle.MouseButton1Click:Connect(function()
+		Hotkey:Update(Hotkey.Key, "Toggle")
+		HotkeyToggle.TextColor3 = Menu.Accent
+		HotkeyHold.TextColor3 = Color3.new(1, 1, 1)
+		UpdateSelected()
+		Hotkey.Callback(Hotkey.Key, Hotkey.Mode)
+	end)
+
+	HotkeyHold.Parent = Selected_Hotkey
+	HotkeyHold.BackgroundColor3 = Menu.ItemColor
+	HotkeyHold.BorderSizePixel = 0
+	HotkeyHold.Position = UDim2.fromOffset(0, 15)
+	HotkeyHold.Size = UDim2.new(1, 0, 0, 13)
+	HotkeyHold.Font = Enum.Font.SourceSans
+	HotkeyHold.Text = "Hold"
+	HotkeyHold.TextColor3 = Color3.new(1, 1, 1)
+	HotkeyHold.TextSize = 14
+	HotkeyHold.MouseButton1Click:Connect(function()
+		Hotkey:Update(Hotkey.Key, "Hold")
+		HotkeyHold.TextColor3 = Menu.Accent
+		HotkeyToggle.TextColor3 = Color3.new(1, 1, 1)
+		UpdateSelected()
+		Hotkey.Callback(Hotkey.Key, Hotkey.Mode)
+	end)
+
+	Button.MouseButton1Click:Connect(function()
+		Button.Text = "..."
+		Hotkey.Editing = true
+	end)
+	Button.MouseButton2Click:Connect(function()
+		UpdateSelected(Selected_Hotkey, Button, UDim2.fromOffset(100, 0))
+	end)
+
+	UserInput.InputBegan:Connect(function(Input)
+		if Hotkey.Editing then
+			local picked = Input.KeyCode ~= Enum.KeyCode.Unknown and Input.KeyCode or Input.UserInputType
+			Hotkey:Update(picked)
+			Hotkey.Callback(picked, Hotkey.Mode)
+		end
+	end)
+
+	Container:UpdateSize(20)
+	table.insert(Items, Hotkey)
+	return #Items
+end
+
+function Menu.Slider(Tab_Name: string, Container_Name: string, Name: string, Min: number, Max: number, Value: number, Unit: string, Scale: number, Callback: any, ToolTip: string): number
+	local Container = GetContainer(Tab_Name, Container_Name)
+	local Label = CreateLabel(Container.self, "Slider", Name, UDim2.new(1, -10, 0, 15), UDim2.fromOffset(20, Container:GetHeight()))
+	local Button = Instance.new("TextButton")
+	local ValueBar = Instance.new("TextLabel")
+	local ValueBox = Instance.new("TextBox")
+	local ValueLabel = Instance.new("TextLabel")
+
+	local Slider = {
+		Name = Name,
+		Class = "Slider",
+		Tab = Tab_Name,
+		Container = Container_Name,
+		Index = #Items + 1,
+		Min = typeof(Min) == "number" and Min or 0,
+		Max = typeof(Max) == "number" and Max or 100,
+		Value = typeof(Value) == "number" and Value or 100,
+		Unit = typeof(Unit) == "string" and Unit or "",
+		Scale = typeof(Scale) == "number" and Scale or 0,
+		Callback = typeof(Callback) == "function" and Callback or function() end
+	}
+
+	local function UpdateSlider(Percentage: number)
+		local pct = math.clamp(typeof(Percentage) == "number" and Percentage or 0, 0, 1)
+		local rawVal = Slider.Min + ((Slider.Max - Slider.Min) * pct)
+		local factor = 10 ^ Slider.Scale
+		Slider.Value = math.round(rawVal * factor) / factor
+
+		ValueBar.Size = UDim2.new(pct, 0, 0, 5)
+		ValueBox.Text = "[" .. Slider.Value .. "]"
+		ValueLabel.Text = Slider.Value .. Slider.Unit
+	end
+
+	function Slider:Update(pct: number) UpdateSlider(pct) end
+	function Slider:SetLabel(txt: string) Label.Text = tostring(txt) end
+	function Slider:SetVisible(Visible: boolean)
+		if typeof(Visible) ~= "boolean" or Label.Visible == Visible then return end
+		Label.Visible = Visible
+		Container:UpdateSize(Visible and 30 or -30, Label)
+	end
+	function Slider:GetValue(): number return self.Value end
+	function Slider:SetValue(val: number)
+		self.Value = math.clamp(typeof(val) == "number" and val or self.Min, self.Min, self.Max)
+		local span = math.max(self.Max - self.Min, 0.0001)
+		UpdateSlider((self.Value - self.Min) / span)
+	end
+
+	Slider.self = Label
+
+	Button.Name = "Slider"
+	Button.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+	Button.BorderColor3 = Color3.new()
+	Button.Position = UDim2.fromOffset(0, 20)
+	Button.Size = UDim2.new(1, -40, 0, 5)
+	Button.Text = ""
+	Button.AutoButtonColor = false
+	Button.Parent = Label
+
+	ValueBar.Name = "ValueBar"
+	ValueBar.BackgroundColor3 = Menu.Accent
+	ValueBar.BorderSizePixel = 0
+	ValueBar.Size = UDim2.fromScale(1, 1)
+	ValueBar.Text = ""
+	ValueBar.Parent = Button
+	AddEventListener(ValueBar, function()
+		ValueBar.BackgroundColor3 = Menu.Accent
+	end)
+
+	ValueBox.Name = "ValueBox"
+	ValueBox.BackgroundTransparency = 1
+	ValueBox.Position = UDim2.new(1, -65, 0, 5)
+	ValueBox.Size = UDim2.fromOffset(50, 10)
+	ValueBox.Font = Enum.Font.SourceSans
+	ValueBox.Text = ""
+	ValueBox.TextColor3 = Color3.new(1, 1, 1)
+	ValueBox.TextSize = 12
+	ValueBox.TextXAlignment = Enum.TextXAlignment.Right
+	ValueBox.ClipsDescendants = true
+	ValueBox.Parent = Label
+	ValueBox.FocusLost:Connect(function()
+		local num = tonumber(ValueBox.Text)
+		if num then
+			Slider:SetValue(num)
+			Slider.Callback(Slider.Value)
+		else
+			ValueBox.Text = "[" .. Slider.Value .. "]"
+		end
+	end)
+
+	ValueLabel.Name = "ValueLabel"
+	ValueLabel.BackgroundTransparency = 1
+	ValueLabel.Position = UDim2.new(1, 0, 0, 2)
+	ValueLabel.Size = UDim2.new(0, 0, 1, 0)
+	ValueLabel.Font = Enum.Font.SourceSansBold
+	ValueLabel.Text = ""
+	ValueLabel.TextColor3 = Color3.new(1, 1, 1)
+	ValueLabel.TextSize = 14
+	ValueLabel.Parent = ValueBar
+
+	Button.InputBegan:Connect(function(Input: InputObject)
+		if (not Dragging.Gui and not Dragging.True) and (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
+			Dragging = {Gui = Button, True = true}
+			local pct = (Vector2.new(Input.Position.X, Input.Position.Y) - Button.AbsolutePosition).X / math.max(Button.AbsoluteSize.X, 1)
+			UpdateSlider(pct)
+			Slider.Callback(Slider.Value)
+		end
+	end)
+
+	UserInput.InputChanged:Connect(function(Input: InputObject)
+		if Dragging.Gui ~= Button then return end
+		if not (UserInput:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) or Input.UserInputType == Enum.UserInputType.Touch) then
+			Dragging = {Gui = nil, True = false}
+			return
+		end
+		if Input.UserInputType == Enum.UserInputType.MouseMovement or Input.UserInputType == Enum.UserInputType.Touch then
+			local pct = (Vector2.new(Input.Position.X, Input.Position.Y) - Button.AbsolutePosition).X / math.max(Button.AbsoluteSize.X, 1)
+			UpdateSlider(pct)
+			Slider.Callback(Slider.Value)
+		end
+	end)
+
+	Slider:SetValue(Slider.Value)
+	Container:UpdateSize(30)
+	table.insert(Items, Slider)
+	return #Items
+end
+
+function Menu.ColorPicker(Tab_Name: string, Container_Name: string, Name: string, Color: Color3, Alpha: number, Callback: any, ToolTip: string): number
+	local Container = GetContainer(Tab_Name, Container_Name)
+	local Label = CreateLabel(Container.self, "ColorPicker", Name, UDim2.new(1, -10, 0, 15), UDim2.fromOffset(20, Container:GetHeight()))
+	local Button = Instance.new("TextButton")
+	local Selected_ColorPicker = Instance.new("Frame")
+	local HexBox = Instance.new("TextBox")
+	local Saturation = Instance.new("ImageButton")
+	local Alpha = Instance.new("ImageButton")
+	local Hue = Instance.new("ImageButton")
+	local SaturationCursor = Instance.new("Frame")
+	local AlphaCursor = Instance.new("Frame")
+	local HueCursor = Instance.new("Frame")
+	local AlphaColorGradient = Instance.new("UIGradient")
+
+	local ColorPicker = {
+		self = Label,
+		Name = Name,
+		Tab = Tab_Name,
+		Class = "ColorPicker",
+		Container = Container_Name,
+		Index = #Items + 1,
+		Color = typeof(Color) == "Color3" and Color or Color3.new(1, 1, 1),
+		Saturation = {0, 0},
+		Alpha = typeof(Alpha) == "number" and Alpha or 0,
+		Hue = 0,
+		Callback = typeof(Callback) == "function" and Callback or function() end
+	}
+
+	local function UpdateColor()
+		ColorPicker.Color = Color3.fromHSV(ColorPicker.Hue, ColorPicker.Saturation[1], ColorPicker.Saturation[2])
+		HexBox.Text = "#" .. string.upper(ColorPicker.Color:ToHex())
+		Button.BackgroundColor3 = ColorPicker.Color
+		Saturation.BackgroundColor3 = ColorPicker.Color
+		AlphaColorGradient.Color = ColorSequence.new{ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)), ColorSequenceKeypoint.new(1, ColorPicker.Color)}
+
+		SaturationCursor.Position = UDim2.fromScale(math.clamp(ColorPicker.Saturation[1], 0, 0.95), math.clamp(1 - ColorPicker.Saturation[2], 0, 0.95))
+		AlphaCursor.Position = UDim2.fromScale(0, math.clamp(ColorPicker.Alpha, 0, 0.98))
+		HueCursor.Position = UDim2.fromScale(0, math.clamp(ColorPicker.Hue, 0, 0.98))
+
+		ColorPicker.Callback(ColorPicker.Color, ColorPicker.Alpha)
+	end
+
+	function ColorPicker:Update() UpdateColor() end
+	function ColorPicker:SetLabel(txt: string) Label.Text = tostring(txt) end
+	function ColorPicker:SetVisible(Visible: boolean)
+		if typeof(Visible) ~= "boolean" or Label.Visible == Visible then return end
+		Label.Visible = Visible
+		Container:UpdateSize(Visible and 20 or -20, Label)
+	end
+	function ColorPicker:SetValue(c: Color3, a: number)
+		self.Color = typeof(c) == "Color3" and c or Color3.new()
+		self.Alpha = typeof(a) == "number" and a or 0
+		self.Hue, self.Saturation[1], self.Saturation[2] = self.Color:ToHSV()
+		UpdateColor()
+	end
+	function ColorPicker:GetValue(): any return self.Color, self.Alpha end
+
+	Button.Name = "ColorPicker"
+	Button.BackgroundColor3 = ColorPicker.Color
+	Button.BorderColor3 = Color3.new()
+	Button.Position = UDim2.new(1, -35, 0, 4)
+	Button.Size = UDim2.fromOffset(20, 8)
+	Button.Text = ""
+	Button.Parent = Label
+	Button.MouseButton1Click:Connect(function()
+		UpdateSelected(Selected_ColorPicker, Button, UDim2.fromOffset(20, 20))
+	end)
+
+	Selected_ColorPicker.Name = "Selected_ColorPicker"
+	Selected_ColorPicker.Visible = false
+	Selected_ColorPicker.BackgroundColor3 = Menu.ItemColor
+	Selected_ColorPicker.BorderColor3 = Menu.BorderColor
+	Selected_ColorPicker.BorderMode = Enum.BorderMode.Inset
+	Selected_ColorPicker.Size = UDim2.new(0, 190, 0, 180)
+	CreateStroke(Selected_ColorPicker, Color3.new(), 1)
+
+	HexBox.Name = "Hex"
+	HexBox.BackgroundColor3 = Menu.ItemColor
+	HexBox.BorderColor3 = Menu.BorderColor
+	HexBox.BorderMode = Enum.BorderMode.Inset
+	HexBox.Size = UDim2.new(1, -10, 0, 20)
+	HexBox.Position = UDim2.fromOffset(5, 150)
+	HexBox.Text = "#" .. string.upper(ColorPicker.Color:ToHex())
+	HexBox.Font = Enum.Font.SourceSansSemibold
+	HexBox.TextSize = 14
+	HexBox.TextColor3 = Color3.new(1, 1, 1)
+	HexBox.ClearTextOnFocus = false
+	HexBox.Parent = Selected_ColorPicker
+	CreateStroke(HexBox, Color3.new(), 1)
+	HexBox.FocusLost:Connect(function()
+		pcall(function()
+			ColorPicker:SetValue(Color3.fromHex(string.sub(HexBox.Text, 1, 7)), ColorPicker.Alpha)
+		end)
+	end)
+
+	Saturation.Name = "Saturation"
+	Saturation.BackgroundColor3 = ColorPicker.Color
+	Saturation.BorderColor3 = Menu.BorderColor
+	Saturation.Position = UDim2.new(0, 4, 0, 4)
+	Saturation.Size = UDim2.new(0, 150, 0, 140)
+	Saturation.Image = "rbxassetid://8180999986"
+	Saturation.ImageColor3 = Color3.new()
+	Saturation.AutoButtonColor = false
+	Saturation.Parent = Selected_ColorPicker
+	CreateStroke(Saturation, Color3.new(), 1)
+
+	Alpha.Name = "Alpha"
+	Alpha.BorderColor3 = Menu.BorderColor
+	Alpha.Position = UDim2.new(0, 175, 0, 4)
+	Alpha.Size = UDim2.new(0, 10, 0, 140)
+	Alpha.Image = "rbxassetid://9090739505"
+	Alpha.ScaleType = Enum.ScaleType.Crop
+	Alpha.AutoButtonColor = false
+	Alpha.Parent = Selected_ColorPicker
+	CreateStroke(Alpha, Color3.new(), 1)
+
+	Hue.Name = "Hue"
+	Hue.BackgroundColor3 = Color3.new(1, 1, 1)
+	Hue.BorderColor3 = Menu.BorderColor
+	Hue.Position = UDim2.new(0, 160, 0, 4)
+	Hue.Size = UDim2.new(0, 10, 0, 140)
+	Hue.Image = "rbxassetid://8180989234"
+	Hue.ScaleType = Enum.ScaleType.Crop
+	Hue.AutoButtonColor = false
+	Hue.Parent = Selected_ColorPicker
+	CreateStroke(Hue, Color3.new(), 1)
+
+	SaturationCursor.Name = "Cursor"
+	SaturationCursor.BackgroundColor3 = Color3.new(1, 1, 1)
+	SaturationCursor.BorderColor3 = Color3.new()
+	SaturationCursor.Size = UDim2.fromOffset(5, 5)
+	SaturationCursor.Parent = Saturation
+
+	AlphaCursor.Name = "Cursor"
+	AlphaCursor.BackgroundColor3 = Color3.new(1, 1, 1)
+	AlphaCursor.BorderColor3 = Color3.new()
+	AlphaCursor.Size = UDim2.new(1, 0, 0, 2)
+	AlphaCursor.Parent = Alpha
+
+	HueCursor.Name = "Cursor"
+	HueCursor.BackgroundColor3 = Color3.new(1, 1, 1)
+	HueCursor.BorderColor3 = Color3.new()
+	HueCursor.Size = UDim2.new(1, 0, 0, 2)
+	HueCursor.Parent = Hue
+
+	AlphaColorGradient.Color = ColorSequence.new{ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)), ColorSequenceKeypoint.new(1, ColorPicker.Color)}
+	AlphaColorGradient.Rotation = -90
+	AlphaColorGradient.Parent = Alpha
+
+	local function bindPad(pad, fn)
+		pad.InputBegan:Connect(function(Input: InputObject)
+			if (not Dragging.Gui and not Dragging.True) and (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
+				Dragging = {Gui = pad, True = true}
+				fn(Vector2.new(Input.Position.X, Input.Position.Y))
+			end
+		end)
+	end
+
+	bindPad(Saturation, function(pos)
+		local pct = (pos - Saturation.AbsolutePosition) / Saturation.AbsoluteSize
+		ColorPicker.Saturation[1] = math.clamp(pct.X, 0, 1)
+		ColorPicker.Saturation[2] = 1 - math.clamp(pct.Y, 0, 1)
+		UpdateColor()
+	end)
+
+	bindPad(Alpha, function(pos)
+		local pct = (pos - Alpha.AbsolutePosition) / Alpha.AbsoluteSize
+		ColorPicker.Alpha = math.clamp(pct.Y, 0, 1)
+		UpdateColor()
+	end)
+
+	bindPad(Hue, function(pos)
+		local pct = (pos - Hue.AbsolutePosition) / Hue.AbsoluteSize
+		ColorPicker.Hue = math.clamp(pct.Y, 0, 1)
+		UpdateColor()
+	end)
+
+	UserInput.InputChanged:Connect(function(Input: InputObject)
+		if Dragging.Gui ~= Saturation and Dragging.Gui ~= Alpha and Dragging.Gui ~= Hue then return end
+		if not (UserInput:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) or Input.UserInputType == Enum.UserInputType.Touch) then
+			Dragging = {Gui = nil, True = false}
+			return
+		end
+		if Input.UserInputType == Enum.UserInputType.MouseMovement or Input.UserInputType == Enum.UserInputType.Touch then
+			local pos = Vector2.new(Input.Position.X, Input.Position.Y)
+			if Dragging.Gui == Saturation then
+				local pct = (pos - Saturation.AbsolutePosition) / Saturation.AbsoluteSize
+				ColorPicker.Saturation[1] = math.clamp(pct.X, 0, 1)
+				ColorPicker.Saturation[2] = 1 - math.clamp(pct.Y, 0, 1)
+				UpdateColor()
+			elseif Dragging.Gui == Alpha then
+				local pct = (pos - Alpha.AbsolutePosition) / Alpha.AbsoluteSize
+				ColorPicker.Alpha = math.clamp(pct.Y, 0, 1)
+				UpdateColor()
+			elseif Dragging.Gui == Hue then
+				local pct = (pos - Hue.AbsolutePosition) / Hue.AbsoluteSize
+				ColorPicker.Hue = math.clamp(pct.Y, 0, 1)
+				UpdateColor()
+			end
+		end
+	end)
+
+	ColorPicker.Hue, ColorPicker.Saturation[1], ColorPicker.Saturation[2] = ColorPicker.Color:ToHSV()
+	UpdateColor()
+	Container:UpdateSize(20)
+	table.insert(Items, ColorPicker)
+	return #Items
+end
+-- Ascend.wtf - Full Script (Part 4/7: HitParts, ComboBox, MultiSelect, Notify & Menu Init)
+
+function Menu.HitParts(Tab_Name: string, Container_Name: string, Name: string, Callback: any, ToolTip: string): number
+	local Container = GetContainer(Tab_Name, Container_Name)
+	local Label = CreateLabel(Container.self, "HitParts", Name, UDim2.new(1, -10, 0, 15), UDim2.fromOffset(20, Container:GetHeight()))
+	local Button = Instance.new("TextButton")
+	local Selected_HitParts = Instance.new("Frame")
+
+	local HitParts = {
+		self = Label,
+		Name = Name,
+		Tab = Tab_Name,
+		Class = "HitParts",
+		Container = Container_Name,
+		Index = #Items + 1,
+		Callback = typeof(Callback) == "function" and Callback or function() end
+	}
+
+	local parts = {
+		Head = {UDim2.new(0, 30, 0, 30), UDim2.new(0.5, -15, 0, 10)},
+		UpperTorso = {UDim2.new(0, 50, 0, 35), UDim2.new(0.5, -25, 0, 40)},
+		LowerTorso = {UDim2.new(0, 50, 0, 35), UDim2.new(0.5, -25, 0, 75)},
+		HumanoidRootPart = {UDim2.new(0, 20, 0, 20), UDim2.new(0.5, -10, 0.5, -20)},
+		UpperLeftArm = {UDim2.new(0, 20, 0, 35), UDim2.new(0.5, -40, 0, 40)},
+		LowerLeftArm = {UDim2.new(0, 20, 0, 35), UDim2.new(0.5, -40, 0, 75)},
+		UpperRightArm = {UDim2.new(0, 20, 0, 35), UDim2.new(0.5, 25, 0, 40)},
+		LowerRightArm = {UDim2.new(0, 20, 0, 35), UDim2.new(0.5, 25, 0, 75)},
+		UpperLeftLeg = {UDim2.new(0, 23, 0, 35), UDim2.new(0.5, -22.5, 0, 110)},
+		LowerLeftLeg = {UDim2.new(0, 23, 0, 35), UDim2.new(0.5, -22.5, 0, 145)},
+		UpperRightLeg = {UDim2.new(0, 23, 0, 35), UDim2.new(0.5, 2.5, 0, 110)},
+		LowerRightLeg = {UDim2.new(0, 23, 0, 35), UDim2.new(0.5, 2.5, 0, 145)},
+	}
+
+	for partName, dims in pairs(parts) do
+		local BodyPartFrame = Instance.new("Frame")
+		BodyPartFrame.Name = partName
+		BodyPartFrame.BackgroundColor3 = Color3.fromRGB(200, 200, 200)
+		BodyPartFrame.BorderSizePixel = 1
+		BodyPartFrame.BorderColor3 = Color3.fromRGB(0, 0, 0)
+		BodyPartFrame.Size = dims[1]
+		BodyPartFrame.Position = dims[2]
+		BodyPartFrame.Parent = Selected_HitParts
+
+		local partBtn = Instance.new("TextButton")
+		partBtn.Size = UDim2.fromScale(1, 1)
+		partBtn.BackgroundTransparency = 1
+		partBtn.Text = ""
+		partBtn.Parent = BodyPartFrame
+		partBtn.MouseButton1Click:Connect(function()
+			local nextColor = BodyPartFrame.BackgroundColor3 == Color3.fromRGB(200, 200, 200) and Color3.fromRGB(255, 0, 0) or Color3.fromRGB(200, 200, 200)
+			TweenService:Create(BodyPartFrame, TweenInfo.new(0.25), {BackgroundColor3 = nextColor}):Play()
+			HitParts.Callback(partName)
+		end)
+	end
+
+	function HitParts:SetLabel(txt: string) Label.Text = tostring(txt) end
+	function HitParts:SetVisible(Visible: boolean)
+		if typeof(Visible) ~= "boolean" or Label.Visible == Visible then return end
+		Label.Visible = Visible
+		Container:UpdateSize(Visible and 20 or -20, Label)
+	end
+
+	Button.Name = "HitParts"
+	Button.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	Button.BorderColor3 = Color3.new()
+	Button.Position = UDim2.new(1, -35, 0, 4)
+	Button.Size = UDim2.fromOffset(20, 8)
+	Button.Text = ""
+	Button.Parent = Label
+	Button.MouseButton1Click:Connect(function()
+		UpdateSelected(Selected_HitParts, Button, UDim2.fromOffset(20, 20))
+	end)
+
+	Selected_HitParts.Name = "Selected_HitParts"
+	Selected_HitParts.Visible = false
+	Selected_HitParts.BackgroundColor3 = Menu.ItemColor
+	Selected_HitParts.BorderColor3 = Menu.BorderColor
+	Selected_HitParts.BorderMode = Enum.BorderMode.Inset
+	Selected_HitParts.Size = UDim2.new(0, 190, 0, 180)
+	CreateStroke(Selected_HitParts, Color3.new(), 1)
+
+	Container:UpdateSize(20)
+	table.insert(Items, HitParts)
+	return #Items
+end
+
+function Menu.ComboBox(Tab_Name: string, Container_Name: string, Name: string, Value: string, Value_Items: table, Callback: any, ToolTip: string): number
+	local Container = GetContainer(Tab_Name, Container_Name)
+	local Label = CreateLabel(Container.self, "ComboBox", Name, UDim2.new(1, -10, 0, 15), UDim2.fromOffset(20, Container:GetHeight()))
+	local Button = Instance.new("TextButton")
+	local Symbol = Instance.new("TextLabel")
+	local List = Instance.new("ScrollingFrame")
+	local ListLayout = Instance.new("UIListLayout")
+
+	local ComboBox = {
+		Name = Name,
+		Class = "ComboBox",
+		Tab = Tab_Name,
+		Container = Container_Name,
+		Index = #Items + 1,
+		Callback = typeof(Callback) == "function" and Callback or function() end,
+		Value = typeof(Value) == "string" and Value or "",
+		Items = typeof(Value_Items) == "table" and Value_Items or {}
+	}
+
+	local ItemObjects = {}
+
+	local function UpdateValue(val: string)
+		ComboBox.Value = tostring(val)
+		Button.Text = ComboBox.Value ~= "" and ComboBox.Value or "[...]"
+	end
+
+	local function AddItem(itemName: string)
+		local itemBtn = Instance.new("TextButton")
+		itemBtn.BackgroundColor3 = Menu.ItemColor
+		itemBtn.BorderSizePixel = 0
+		itemBtn.Size = UDim2.new(1, 0, 0, 15)
+		itemBtn.Font = Enum.Font.SourceSans
+		itemBtn.Text = tostring(itemName)
+		itemBtn.TextColor3 = ComboBox.Value == itemBtn.Text and Menu.Accent or Color3.new(1, 1, 1)
+		itemBtn.TextSize = 14
+		itemBtn.TextTruncate = Enum.TextTruncate.AtEnd
+		itemBtn.Parent = List
+		itemBtn.MouseButton1Click:Connect(function()
+			for _, v in ipairs(List:GetChildren()) do
+				if v:IsA("GuiButton") and v ~= itemBtn then
+					v.TextColor3 = Color3.new(1, 1, 1)
+				end
+			end
+			itemBtn.TextColor3 = Menu.Accent
+			UpdateValue(itemBtn.Text)
+			UpdateSelected()
+			ComboBox.Callback(ComboBox.Value)
+		end)
+		if #ComboBox.Items >= 6 then
+			List.CanvasSize += UDim2.fromOffset(0, 15)
+		end
+		table.insert(ItemObjects, itemBtn)
+	end
+
+	function ComboBox:Update(val: string, newItems: any)
+		UpdateValue(val)
+		if typeof(newItems) == "table" then
+			for _, b in ipairs(ItemObjects) do b:Destroy() end
+			table.clear(ItemObjects)
+			List.CanvasSize = UDim2.new()
+			List.Size = UDim2.fromOffset(math.max(Button.AbsoluteSize.X, 100), math.clamp(#self.Items * 15, 15, 90))
+			for _, item in ipairs(self.Items) do
+				AddItem(tostring(item))
+			end
+		else
+			for _, b in ipairs(ItemObjects) do
+				b.TextColor3 = self.Value == b.Text and Menu.Accent or Color3.new(1, 1, 1)
+			end
+		end
+	end
+
+	function ComboBox:SetLabel(txt: string) Label.Text = tostring(txt) end
+	function ComboBox:SetVisible(Visible: boolean)
+		if typeof(Visible) ~= "boolean" or Label.Visible == Visible then return end
+		Label.Visible = Visible
+		Container:UpdateSize(Visible and 40 or -40, Label)
+	end
+	function ComboBox:GetValue(): any return self.Value end
+	function ComboBox:SetValue(val: string, newItems: any)
+		if typeof(newItems) == "table" then self.Items = newItems end
+		self:Update(val, self.Items)
+	end
+
+	ComboBox.self = Label
+
+	Button.Name = "Button"
+	Button.BackgroundColor3 = Menu.ItemColor
+	Button.BorderColor3 = Color3.new()
+	Button.Position = UDim2.new(0, 0, 0, 20)
+	Button.Size = UDim2.new(1, -40, 0, 15)
+	Button.Font = Enum.Font.SourceSans
+	Button.Text = ComboBox.Value
+	Button.TextColor3 = Color3.new(1, 1, 1)
+	Button.TextSize = 14
+	Button.TextTruncate = Enum.TextTruncate.AtEnd
+	Button.Parent = Label
+	Button.MouseButton1Click:Connect(function()
+		List.Size = UDim2.fromOffset(math.max(Button.AbsoluteSize.X, 100), math.clamp(#ComboBox.Items * 15, 15, 90))
+		UpdateSelected(List, Button, UDim2.fromOffset(0, 15))
+	end)
+
+	Symbol.Name = "Symbol"
+	Symbol.Parent = Button
+	Symbol.BackgroundTransparency = 1
+	Symbol.Position = UDim2.new(1, -10, 0, 0)
+	Symbol.Size = UDim2.new(0, 5, 1, 0)
+	Symbol.Font = Enum.Font.SourceSans
+	Symbol.Text = "-"
+	Symbol.TextColor3 = Color3.new(1, 1, 1)
+	Symbol.TextSize = 14
+
+	List.Visible = false
+	List.BackgroundColor3 = Menu.ItemColor
+	List.BorderColor3 = Menu.BorderColor
+	List.BorderMode = Enum.BorderMode.Inset
+	List.Size = UDim2.fromOffset(120, math.clamp(#ComboBox.Items * 15, 15, 90))
+	List.CanvasSize = UDim2.new()
+	List.ScrollBarThickness = 4
+	List.ScrollBarImageColor3 = Menu.Accent
+	CreateStroke(List, Color3.new(), 1)
+	ListLayout.Parent = List
+
+	ComboBox:Update(ComboBox.Value, ComboBox.Items)
+	Container:UpdateSize(40)
+	table.insert(Items, ComboBox)
+	return #Items
+end
+
+function Menu.MultiSelect(Tab_Name: string, Container_Name: string, Name: string, Value_Items: table, Callback: any, ToolTip: string): number
+	local Container = GetContainer(Tab_Name, Container_Name)
+	local Label = CreateLabel(Container.self, "MultiSelect", Name, UDim2.new(1, -10, 0, 15), UDim2.fromOffset(20, Container:GetHeight()))
+	local Button = Instance.new("TextButton")
+	local Symbol = Instance.new("TextLabel")
+	local List = Instance.new("ScrollingFrame")
+	local ListLayout = Instance.new("UIListLayout")
+
+	local MultiSelect = {
+		self = Label,
+		Name = Name,
+		Class = "MultiSelect",
+		Tab = Tab_Name,
+		Container = Container_Name,
+		Index = #Items + 1,
+		Callback = typeof(Callback) == "function" and Callback or function() end,
+		Items = typeof(Value_Items) == "table" and Value_Items or {},
+		Value = {}
+	}
+
+	local ItemObjects = {}
+
+	local function GetSelectedItems(): table
+		local SelectedList = {}
+		for k, v in pairs(MultiSelect.Items) do
+			if v == true then table.insert(SelectedList, k) end
+		end
+		return SelectedList
+	end
+
+	local function UpdateValue()
+		MultiSelect.Value = GetSelectedItems()
+		Button.Text = #MultiSelect.Value > 0 and table.concat(MultiSelect.Value, ", ") or "[...]"
+	end
+
+	local function AddItem(itemName: string, Checked: boolean)
+		local itemBtn = Instance.new("TextButton")
+		itemBtn.BackgroundColor3 = Menu.ItemColor
+		itemBtn.BorderSizePixel = 0
+		itemBtn.Size = UDim2.new(1, 0, 0, 15)
+		itemBtn.Font = Enum.Font.SourceSans
+		itemBtn.Text = itemName
+		itemBtn.TextColor3 = Checked and Menu.Accent or Color3.new(1, 1, 1)
+		itemBtn.TextSize = 14
+		itemBtn.TextTruncate = Enum.TextTruncate.AtEnd
+		itemBtn.Parent = List
+		itemBtn.MouseButton1Click:Connect(function()
+			MultiSelect.Items[itemName] = not MultiSelect.Items[itemName]
+			itemBtn.TextColor3 = MultiSelect.Items[itemName] and Menu.Accent or Color3.new(1, 1, 1)
+			UpdateValue()
+			MultiSelect.Callback(MultiSelect.Items)
+		end)
+		if GetDictionaryLength(MultiSelect.Items) >= 6 then
+			List.CanvasSize += UDim2.fromOffset(0, 15)
+		end
+		table.insert(ItemObjects, itemBtn)
+	end
+
+	function MultiSelect:Update(val: any)
+		if typeof(val) == "table" then
+			self.Items = val
+			UpdateValue()
+			for _, b in ipairs(ItemObjects) do b:Destroy() end
+			table.clear(ItemObjects)
+			List.CanvasSize = UDim2.new()
+			List.Size = UDim2.fromOffset(math.max(Button.AbsoluteSize.X, 100), math.clamp(GetDictionaryLength(self.Items) * 15, 15, 90))
+			for k, checked in pairs(self.Items) do
+				AddItem(tostring(k), checked)
+			end
+		end
+	end
+
+	function MultiSelect:SetLabel(txt: string) Label.Text = tostring(txt) end
+	function MultiSelect:SetVisible(Visible: boolean)
+		if typeof(Visible) ~= "boolean" or Label.Visible == Visible then return end
+		Label.Visible = Visible
+		Container:UpdateSize(Visible and 40 or -40, Label)
+	end
+	function MultiSelect:GetValue(): any return self.Items end
+	function MultiSelect:SetValue(val: any) self:Update(val) end
+
+	Button.BackgroundColor3 = Menu.ItemColor
+	Button.BorderColor3 = Color3.new()
+	Button.Position = UDim2.new(0, 0, 0, 20)
+	Button.Size = UDim2.new(1, -40, 0, 15)
+	Button.Font = Enum.Font.SourceSans
+	Button.Text = "[...]"
+	Button.TextColor3 = Color3.new(1, 1, 1)
+	Button.TextSize = 14
+	Button.TextTruncate = Enum.TextTruncate.AtEnd
+	Button.Parent = Label
+	Button.MouseButton1Click:Connect(function()
+		List.Size = UDim2.fromOffset(math.max(Button.AbsoluteSize.X, 100), math.clamp(GetDictionaryLength(MultiSelect.Items) * 15, 15, 90))
+		UpdateSelected(List, Button, UDim2.fromOffset(0, 15))
+	end)
+
+	Symbol.Name = "Symbol"
+	Symbol.BackgroundTransparency = 1
+	Symbol.Position = UDim2.new(1, -10, 0, 0)
+	Symbol.Size = UDim2.new(0, 5, 1, 0)
+	Symbol.Font = Enum.Font.SourceSans
+	Symbol.Text = "-"
+	Symbol.TextColor3 = Color3.new(1, 1, 1)
+	Symbol.TextSize = 14
+	Symbol.Parent = Button
+
+	List.Visible = false
+	List.BackgroundColor3 = Menu.ItemColor
+	List.BorderColor3 = Menu.BorderColor
+	List.BorderMode = Enum.BorderMode.Inset
+	List.Size = UDim2.fromOffset(120, math.clamp(GetDictionaryLength(MultiSelect.Items) * 15, 15, 90))
+	List.CanvasSize = UDim2.new()
+	List.ScrollBarThickness = 4
+	List.ScrollBarImageColor3 = Menu.Accent
+	CreateStroke(List, Color3.new(), 1)
+	ListLayout.Parent = List
+
+	MultiSelect:Update(MultiSelect.Items)
+	Container:UpdateSize(40)
+	table.insert(Items, MultiSelect)
+	return #Items
+end
+
+function Menu.Notify(Content: string, DelayTime: number)
+	assert(typeof(Content) == "string", "missing argument #1, (string expected got " .. typeof(Content) .. ")")
+	local waitDur = typeof(DelayTime) == "number" and DelayTime or 3
+
+	local Text = Instance.new("TextLabel")
+	local Notification = {self = Text, Class = "Notification"}
+
+	Text.Name = "Notification"
+	Text.BackgroundTransparency = 1
+	Text.Position = UDim2.new(0.5, -100, 1, -150 - (GetDictionaryLength(Notifications) * 15))
+	Text.Size = UDim2.new(0, 200, 0, 15)
+	Text.Text = Content
+	Text.Font = Enum.Font.SourceSans
+	Text.TextSize = 17
+	Text.TextColor3 = Color3.new(1, 1, 1)
+	Text.TextStrokeTransparency = 0.2
+	Text.TextTransparency = 1
+	Text.RichText = true
+	Text.ZIndex = 4
+	Text.Parent = Notifications_Frame
+
+	function Notification:Update() end
+	function Notification:Destroy()
+		Notifications[self] = nil
+		Text:Destroy()
+	end
+
+	Notifications[Notification] = Notification
+
+	local TweenIn = TweenService:Create(Text, TweenInfo.new(0.3), {TextTransparency = 0, Position = Text.Position + UDim2.fromOffset(100, 0)})
+	local TweenOut = TweenService:Create(Text, TweenInfo.new(0.2), {TextTransparency = 1, Position = Text.Position + UDim2.fromOffset(200, 0)})
+
+	TweenIn:Play()
+	TweenIn.Completed:Connect(function()
+		delay(waitDur, function()
+			TweenOut:Play()
+			TweenOut.Completed:Connect(function()
+				Notification:Destroy()
+			end)
+		end)
+	end)
+end
+
+function Menu:Init()
+	UserInput.InputEnded:Connect(function(Input: InputObject)
+		if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
+			Dragging = {Gui = nil, True = false}
+		end
+	end)
+
+	RunService.RenderStepped:Connect(function(Step: number)
+		local mainFrame = Menu.Screen:FindFirstChild("Menu")
+		if mainFrame then
+			mainFrame.Position = UDim2.fromOffset(
+				math.clamp(mainFrame.AbsolutePosition.X, 0, math.max(0, Menu.ScreenSize.X - mainFrame.AbsoluteSize.X)),
+				math.clamp(mainFrame.AbsolutePosition.Y, -36, math.max(-36, Menu.ScreenSize.Y - mainFrame.AbsoluteSize.Y))
+			)
+		end
+
+		local Selected_Frame = Selected.Frame
+		local Selected_Item = Selected.Item
+		if Selected_Frame and Selected_Item then
+			Selected_Frame.Position = UDim2.fromOffset(Selected_Item.AbsolutePosition.X, Selected_Item.AbsolutePosition.Y) + (Selected.Offset or UDim2.fromOffset())
+		end
+
+		if Scaling.True then
+			MenuScaler_Button.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+			if Scaling.Origin and Scaling.Size then
+				local NewSize = UserInput:GetMouseLocation() + (Scaling.Size - Scaling.Origin)
+				Menu:SetSize(Vector2.new(
+					math.clamp(NewSize.X, Menu.MinSize.X, Menu.MaxSize.X),
+					math.clamp(NewSize.Y, Menu.MinSize.Y, Menu.MaxSize.Y)
+				))
+			end
+		else
+			MenuScaler_Button.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+		end
+
+		Menu.Hue = (Menu.Hue + math.clamp(Step / 100, 0, 1)) % 1
+
+		if ToolTip.Enabled then
+			ToolTip_Label.Text = ToolTip.Content
+			ToolTip_Label.Position = UDim2.fromOffset(ToolTip.Item.AbsolutePosition.X, ToolTip.Item.AbsolutePosition.Y + 25)
+		end
+	end)
+
+	Menu.Screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		Menu.ScreenSize = Menu.Screen.AbsoluteSize
+	end)
+end
+-- Ascend.wtf - Full Script (Part 5/7: Config, Target Checks & Aim / ESP Logic)
+
+local OWNER_KEY = "MY-KEY-1234"
+local SAVED_USER = "d1x"
+local SAVED_PASS = "changeme123"
+
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local UIS = UserInput
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+local Mouse = player:GetMouse()
+
+local accounts = {}
+accounts[SAVED_USER] = SAVED_PASS
+
+shared.Accuracy = {
+	['Settings'] = {
+		['Target Aim'] = true,
+		['Knock Check'] = true,
+		['Visible Check'] = false,
+		['Team Check'] = false,
+		['Alive Check'] = true,
+		['Status HUD'] = true,
+	},
+	['Keybinds'] = {
+		['Target Lock'] = {['Key'] = 'E', ['Mode'] = 'Toggle'},
+		['Trigger Bot'] = {['Key'] = 'T', ['Mode'] = 'Toggle'},
+		['Speed'] = 'Q',
+		['ESP'] = '',
+		['Super Jump'] = 'V',
+		['Infinite Range'] = 'N',
+	},
+	['FOV'] = {
+		['Enabled'] = false,
+		['Visible'] = true,
+		['Size'] = Vector2.new(2000, 2000),
+		['Thickness'] = 2,
+		['Color'] = Color3.fromRGB(255, 255, 255),
+	},
+	['Silent Aim'] = {
+		['Enabled'] = true,
+		['Hit Part'] = 'Head',
+		['Use Prediction'] = false,
+		['Prediction'] = {['X'] = 0, ['Y'] = 0, ['Z'] = 0},
+	},
+	['Camera Lock'] = {
+		['Enabled'] = false,
+		['Hit Part'] = 'Closest Part',
+		['Smoothing'] = 40,
+		['Use Prediction'] = true,
+		['Prediction'] = 0.133,
+	},
+	['Trigger Bot'] = {
+		['Enabled'] = true,
+		['Delay'] = 0.10,
+		['Specific Weapons'] = {
+			['Enabled'] = false,
+			['Weapons'] = {'[Double-Barrel SG]', '[Revolver]', '[TacticalShotgun]'},
+		},
+	},
+	['Spread'] = {
+		['Enabled'] = true,
+		['Amount'] = 26,
+		['Specific Weapons'] = {
+			['Enabled'] = true,
+			['Weapons'] = {'[Double-Barrel SG]', '[TacticalShotgun]'},
+		},
+	},
+	['Speed'] = {
+		['Enabled'] = true,
+		['Multiplier'] = 40,
+		['Anti Fling'] = false,
+	},
+	['Hitbox Expander'] = {
+		['Enabled'] = false,
+		['Size'] = 5,
+		['Visualize'] = false,
+	},
+	['Spiderman'] = {
+		['Enabled'] = false,
+	},
+	['Visual Awareness'] = {
+		['Enabled'] = true,
+		['Color'] = Color3.fromRGB(50, 205, 50),
+		['Target Color'] = Color3.fromRGB(102, 0, 0),
+		['Show Distance'] = true,
+	},
+	['Super Jump'] = {
+		['Enabled'] = false,
+		['Power'] = 260,
+		['Cooldown'] = 0.1,
+	},
+	['Infinite Range'] = {
+		['Enabled'] = false,
+		['Key'] = 'N',
+		['Max Range'] = 77777,
+	},
+	['Rapid Fire'] = {
+		['Enabled'] = false,
+		['Delay'] = 0.05,
+		['Specific Weapons'] = {
+			['Enabled'] = false,
+			['Weapons'] = {'[Revolver]', '[Double-Barrel SG]'},
+		},
+	},
+	['Misc'] = {
+		['Auto Reload'] = false,
+		['Anti Stomp'] = false,
+		['Fullbright'] = false,
+		['Spectate Target'] = false,
+	},
+}
+
+local Config = shared.Accuracy
+local currentTarget = nil
+local isLocking = false
+local triggerEnabled = false
+local SpeedEnabled = false
+local BaseSpeed = 16
+local lastVisibleTarget = nil
+local lastTriggerClick = 0
+local superJumpActive = false
+local rapidFireActive = false
+local infRangeActive = false
+local lastRapidShot = 0
+local lastSuperJump = 0
+local loggedIn = false
+
+local function getCamera()
+	return Workspace.CurrentCamera
+end
+
+local function isPlayerKnockedOrKO(targetPlayer)
+	if not Config['Settings']['Knock Check'] or not targetPlayer then return false end
+	local char = targetPlayer.Character
+	if not char then return false end
+	local bodyEffects = char:FindFirstChild("BodyEffects")
+	if bodyEffects then
+		local ko = bodyEffects:FindFirstChild("K.O") or bodyEffects:FindFirstChild("KO")
+		if ko and ko.Value == true then return true end
+		local knocked = bodyEffects:FindFirstChild("Knocked")
+		if knocked and knocked.Value == true then return true end
+	end
+	return false
+end
+
+local function isSelfKnocked()
+	local char = player.Character
+	if not char then return false end
+	local bodyEffects = char:FindFirstChild("BodyEffects")
+	if bodyEffects then
+		local ko = bodyEffects:FindFirstChild("K.O") or bodyEffects:FindFirstChild("KO")
+		if ko and ko.Value == true then return true end
+		local knocked = bodyEffects:FindFirstChild("Knocked")
+		if knocked and knocked.Value == true then return true end
+	end
+	return false
+end
+
+local function isValidTargetPlayer(targetPlayer)
+	if not targetPlayer or targetPlayer == player then return false end
+	if Config['Settings']['Team Check'] and not player.Neutral and not targetPlayer.Neutral and targetPlayer.Team == player.Team then
+		return false
+	end
+	local char = targetPlayer.Character
+	if not char or not char:FindFirstChild("HumanoidRootPart") then return false end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if Config['Settings']['Alive Check'] and (not hum or hum.Health <= 0) then
+		return false
+	end
+	if isPlayerKnockedOrKO(targetPlayer) then
+		return false
+	end
+	return true
+end
+
+local function canSeeTarget(part)
+	if not Config['Settings']['Visible Check'] then return true end
+	local cam = getCamera()
+	if not cam or not part or not part.Parent then return false end
+
+	local character = part.Parent
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not humanoid then return false end
+
+	local state = humanoid:GetState()
+	local isAirborne = (state == Enum.HumanoidStateType.Jumping or state == Enum.HumanoidStateType.Freefall or state == Enum.HumanoidStateType.FallingDown)
+	local root = character:FindFirstChild("HumanoidRootPart")
+	local velY = root and math.abs((root.AssemblyLinearVelocity or Vector3.zero).Y) or 0
+
+	if (isAirborne or velY > 8) and isLocking then
+		return true
+	end
+
+	local origin = cam.CFrame.Position
+	local delta = part.Position - origin
+	local params = RaycastParams.new()
+	params.FilterDescendantsInstances = {player.Character, character}
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.IgnoreWater = true
+
+	local hit = Workspace:Raycast(origin, delta, params)
+	return hit == nil or hit.Instance:IsDescendantOf(character)
+end
+
+local function getClosestBodyPart(character)
+	local cam = getCamera()
+	if not cam then return character:FindFirstChild("Head") or character:FindFirstChild("HumanoidRootPart") end
+
+	local closestPart = nil
+	local shortestDist = math.huge
+	local screenCenter = cam.ViewportSize / 2
+
+	for _, partName in ipairs({
+		"Head", "UpperTorso", "HumanoidRootPart", "LowerTorso",
+		"LeftUpperArm", "RightUpperArm", "LeftLowerArm", "RightLowerArm",
+		"LeftUpperLeg", "RightUpperLeg", "LeftLowerLeg", "RightLowerLeg"
+	}) do
+		local part = character:FindFirstChild(partName)
+		if part and part:IsA("BasePart") then
+			local pos, onScreen = cam:WorldToViewportPoint(part.Position)
+			if onScreen and pos.Z > 0 then
+				local dist = (Vector2.new(pos.X, pos.Y) - screenCenter).Magnitude
+				if dist < shortestDist then
+					shortestDist = dist
+					closestPart = part
+				end
+			end
+		end
+	end
+
+	return closestPart
+end
+
+local function isMouseInFOV(character)
+	if not Config['FOV']['Enabled'] then return true end
+	local cam = getCamera()
+	if not cam or not character then return false end
+
+	local rootPart = character:FindFirstChild("HumanoidRootPart")
+	local head = character:FindFirstChild("Head")
+	if not rootPart or not head then return false end
+
+	local headPos, headOnScreen = cam:WorldToViewportPoint(head.Position + Vector3.new(0, 0.5, 0))
+	local legPos, legOnScreen = cam:WorldToViewportPoint(rootPart.Position - Vector3.new(0, 3, 0))
+	if not headOnScreen or not legOnScreen then return false end
+
+	local height = math.abs(headPos.Y - legPos.Y)
+	local width = height / 2
+	local rootPos = cam:WorldToViewportPoint(rootPart.Position)
+	local padding = 10
+	local mousePos = Vector2.new(Mouse.X, Mouse.Y)
+
+	return mousePos.X >= (rootPos.X - width / 2 - padding)
+		and mousePos.X <= (rootPos.X + width / 2 + padding)
+		and mousePos.Y >= (headPos.Y - padding)
+		and mousePos.Y <= (legPos.Y + padding)
+end
+
+local function findClosestTarget()
+	local cam = getCamera()
+	if not cam then return nil end
+
+	local closestTarget = nil
+	local shortestDistance = math.huge
+	local screenCenter = cam.ViewportSize / 2
+
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if isValidTargetPlayer(plr) then
+			local char = plr.Character
+			local targetPart = Config['Silent Aim']['Hit Part'] == 'Closest Part'
+				and getClosestBodyPart(char)
+				or char:FindFirstChild(Config['Silent Aim']['Hit Part'])
+
+			if targetPart and targetPart:IsA("BasePart") and canSeeTarget(targetPart) and isMouseInFOV(char) then
+				local pos, onScreen = cam:WorldToViewportPoint(targetPart.Position)
+				if onScreen and pos.Z > 0 then
+					local dist = (Vector2.new(pos.X, pos.Y) - screenCenter).Magnitude
+					if dist < shortestDistance then
+						shortestDistance = dist
+						closestTarget = targetPart
+					end
+				end
+			end
+		end
+	end
+
+	return closestTarget
+end
+
+local function getPredictedPosition(part, sectionCfg)
+	if not sectionCfg['Use Prediction'] then return part.Position end
+	local velocity = part.AssemblyLinearVelocity or Vector3.zero
+	local pred = sectionCfg['Prediction']
+
+	if type(pred) == "table" then
+		return part.Position + Vector3.new(
+			velocity.X * (pred['X'] or 0),
+			velocity.Y * (pred['Y'] or 0),
+			velocity.Z * (pred['Z'] or 0)
+		)
+	else
+		local factor = (pred == 0) and 0.1245 or pred
+		return part.Position + (velocity * factor)
+	end
+end
+
+local function getTargetForCameraLock()
+	if Config['Settings']['Target Aim'] and currentTarget and currentTarget.Parent then
+		local plr = Players:GetPlayerFromCharacter(currentTarget.Parent)
+		if isValidTargetPlayer(plr) then
+			local part = Config['Camera Lock']['Hit Part'] == 'Closest Part'
+				and getClosestBodyPart(currentTarget.Parent)
+				or currentTarget.Parent:FindFirstChild(Config['Camera Lock']['Hit Part'])
+
+			if part and part:IsA("BasePart") then
+				if canSeeTarget(part) then
+					lastVisibleTarget = part
+					return part
+				end
+				return nil
+			end
+		end
+		currentTarget = nil
+		isLocking = false
+		lastVisibleTarget = nil
+		return nil
+	end
+	return findClosestTarget()
+end
+
+local function applyCameraLock()
+	if not isLocking then return end
+	local cam = getCamera()
+	if not cam then return end
+
+	if isSelfKnocked() then
+		currentTarget = nil
+		isLocking = false
+		lastVisibleTarget = nil
+		return
+	end
+
+	local target = getTargetForCameraLock()
+	if target then
+		local targetPos = getPredictedPosition(target, Config['Camera Lock'])
+		local desired = CFrame.lookAt(cam.CFrame.Position, targetPos)
+		local smooth = math.max(tonumber(Config['Camera Lock']['Smoothing']) or 40, 1)
+		cam.CFrame = cam.CFrame:Lerp(desired, math.clamp(1 / smooth, 0.01, 1))
+	elseif lastVisibleTarget and lastVisibleTarget.Parent then
+		local plr = Players:GetPlayerFromCharacter(lastVisibleTarget.Parent)
+		if isValidTargetPlayer(plr) and canSeeTarget(lastVisibleTarget) then
+			currentTarget = lastVisibleTarget
+		end
+	end
+end
+
+local fovBox = nil
+if Drawing and Drawing.new then
+	fovBox = Drawing.new("Square")
+	fovBox.Visible = false
+	fovBox.Thickness = Config['FOV']['Thickness']
+	fovBox.Color = Config['FOV']['Color']
+	fovBox.Filled = false
+	fovBox.Size = Vector2.new(0, 0)
+end
+
+local function updateFOVBox()
+	if not fovBox then return end
+	local cam = getCamera()
+	if not cam or not Config['FOV']['Enabled'] or not Config['FOV']['Visible'] or not currentTarget or not currentTarget.Parent then
+		fovBox.Visible = false
+		return
+	end
+
+	local character = currentTarget.Parent
+	local rootPart = character:FindFirstChild("HumanoidRootPart")
+	local head = character:FindFirstChild("Head")
+	if not rootPart or not head then
+		fovBox.Visible = false
+		return
+	end
+
+	local headPos, headOnScreen = cam:WorldToViewportPoint(head.Position + Vector3.new(0, 0.5, 0))
+	local legPos, legOnScreen = cam:WorldToViewportPoint(rootPart.Position - Vector3.new(0, 3, 0))
+	if not headOnScreen or not legOnScreen then
+		fovBox.Visible = false
+		return
+	end
+
+	local height = math.abs(headPos.Y - legPos.Y)
+	local width = height / 2
+	local rootPos = cam:WorldToViewportPoint(rootPart.Position)
+	local padding = 10
+
+	fovBox.Thickness = Config['FOV']['Thickness']
+	fovBox.Color = Config['FOV']['Color']
+	fovBox.Size = Vector2.new(width + padding * 2, height + padding * 2)
+	fovBox.Position = Vector2.new(rootPos.X - width / 2 - padding, headPos.Y - padding)
+	fovBox.Visible = true
+end
+
+local espLabels = {}
+
+local function addESPToPlayer(plr)
+	if not Drawing or not Drawing.new or plr == player or espLabels[plr.UserId] then return end
+	local tag = Drawing.new("Text")
+	tag.Size = 14
+	tag.Center = true
+	tag.Outline = true
+	tag.OutlineColor = Color3.fromRGB(0, 0, 0)
+	tag.Color = Config['Visual Awareness']['Color']
+	tag.Visible = false
+	tag.ZIndex = 1000
+	espLabels[plr.UserId] = {player = plr, nameTag = tag}
+end
+
+local function removeESPFromPlayer(plr)
+	local entry = espLabels[plr.UserId]
+	if entry then
+		entry.nameTag:Remove()
+		espLabels[plr.UserId] = nil
+	end
+end
+
+local function refreshESP()
+	if not Drawing then return end
+	local cam = getCamera()
+	if not cam or not Config['Visual Awareness']['Enabled'] then
+		for _, entry in pairs(espLabels) do
+			entry.nameTag.Visible = false
+		end
+		return
+	end
+
+	local myRoot = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	local origin = myRoot and myRoot.Position or cam.CFrame.Position
+
+	for userId, entry in pairs(espLabels) do
+		local plr = entry.player
+		if not plr or not plr.Parent then
+			entry.nameTag:Remove()
+			espLabels[userId] = nil
+			continue
+		end
+
+		local char = plr.Character
+		local rootPart = char and char:FindFirstChild("HumanoidRootPart")
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if char and rootPart and hum and hum.Health > 0 then
+			local legPos, onScreen = cam:WorldToViewportPoint(rootPart.Position - Vector3.new(0, 3, 0))
+			if onScreen and legPos.Z > 0 then
+				local labelStr = (plr.DisplayName ~= "" and plr.DisplayName) or plr.Name
+				if Config['Visual Awareness']['Show Distance'] then
+					local studs = math.floor((rootPart.Position - origin).Magnitude)
+					labelStr = string.format("%s [%dm]", labelStr, studs)
+				end
+
+				entry.nameTag.Position = Vector2.new(legPos.X, legPos.Y + 15)
+				entry.nameTag.Text = labelStr
+				entry.nameTag.Color = (currentTarget and currentTarget.Parent == char)
+					and Config['Visual Awareness']['Target Color']
+					or Config['Visual Awareness']['Color']
+				entry.nameTag.Visible = true
+			else
+				entry.nameTag.Visible = false
+			end
+		else
+			entry.nameTag.Visible = false
+		end
+	end
+end
+
+for _, plr in ipairs(Players:GetPlayers()) do
+	if plr ~= player then addESPToPlayer(plr) end
+end
+Players.PlayerAdded:Connect(function(plr)
+	if plr ~= player then addESPToPlayer(plr) end
+end)
+Players.PlayerRemoving:Connect(removeESPFromPlayer)
+-- Ascend.wtf - Full Script (Part 6/7: Weapon Hooks & Menu Builder)
+
+local function isWeaponAllowed(tool, specCfg)
+	if not tool then return false end
+	if not specCfg['Enabled'] then return true end
+	for _, wName in ipairs(specCfg['Weapons']) do
+		local clean = wName:gsub("%[", ""):gsub("%]", "")
+		if tool.Name == wName or tool.Name:find(clean, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function TriggerBot()
+	if not Config['Trigger Bot']['Enabled'] or not triggerEnabled then return end
+	if (os.clock() - lastTriggerClick) < Config['Trigger Bot']['Delay'] then return end
+	if not currentTarget or not currentTarget.Parent then return end
+
+	local char = currentTarget.Parent
+	local plr = Players:GetPlayerFromCharacter(char)
+	if not isValidTargetPlayer(plr) then return end
+	if not canSeeTarget(currentTarget) then return end
+	if Config['FOV']['Enabled'] and not isMouseInFOV(char) then return end
+
+	local tool = player.Character and player.Character:FindFirstChildOfClass("Tool")
+	if not isWeaponAllowed(tool, Config['Trigger Bot']['Specific Weapons']) then return end
+
+	tool:Activate()
+	lastTriggerClick = os.clock()
+end
+
+pcall(function()
+	local grm = getrawmetatable(game)
+	local oldIndex = grm.__index
+	setreadonly(grm, false)
+	grm.__index = function(self, key)
+		if not checkcaller() and self == Mouse and Config['Silent Aim']['Enabled'] and key == "Hit" then
+			if currentTarget and currentTarget.Parent then
+				local plr = Players:GetPlayerFromCharacter(currentTarget.Parent)
+				if isValidTargetPlayer(plr) and canSeeTarget(currentTarget) and isMouseInFOV(currentTarget.Parent) then
+					return CFrame.new(getPredictedPosition(currentTarget, Config['Silent Aim']))
+				end
+			end
+		end
+		return oldIndex(self, key)
+	end
+	setreadonly(grm, true)
+end)
+
+pcall(function()
+	if hookfunction then
+		local oldRandom
+		oldRandom = hookfunction(math.random, function(...)
+			local args = {...}
+			if checkcaller() then return oldRandom(...) end
+			if (#args == 0) or (args[1] == -0.05 and args[2] == 0.05) or (args[1] == -0.1) or (args[1] == -0.05) then
+				if Config['Spread']['Enabled'] then
+					local tool = player.Character and player.Character:FindFirstChildOfClass("Tool")
+					if isWeaponAllowed(tool, Config['Spread']['Specific Weapons']) then
+						return oldRandom(...) * (Config['Spread']['Amount'] / 100)
+					end
+				end
+			end
+			return oldRandom(...)
+		end)
+	end
+end)
+
+Menu.Accent = Color3.fromRGB(255, 0, 0)
+Menu:SetTitle('<font color="#FF0000">Ascend</font>.wtf')
+Menu:Init()
+Menu:SetVisible(false)
+
+if Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize.X < 700 then
+	Menu.MinSize = Vector2.new(360, 340)
+	Menu.MaxSize = Vector2.new(360, 340)
+	Menu:SetSize(Vector2.new(360, 340))
+end
+
+Menu.Tab("Combat")
+Menu.Tab("Visuals")
+Menu.Tab("Players")
+Menu.Tab("Settings")
+
+Menu.Container("Combat", "Aim Assist", "Left")
+Menu.Container("Combat", "Weapon Mods", "Right")
+
+Menu.CheckBox("Combat", "Aim Assist", "Silent Aim", Config['Silent Aim']['Enabled'], function(v)
+	Config['Silent Aim']['Enabled'] = v
+end)
+Menu.CheckBox("Combat", "Aim Assist", "Camera Lock", Config['Camera Lock']['Enabled'], function(v)
+	Config['Camera Lock']['Enabled'] = v
+end)
+Menu.CheckBox("Combat", "Aim Assist", "Target Aim", Config['Settings']['Target Aim'], function(v)
+	Config['Settings']['Target Aim'] = v
+end)
+Menu.CheckBox("Combat", "Aim Assist", "Trigger Bot", Config['Trigger Bot']['Enabled'], function(v)
+	Config['Trigger Bot']['Enabled'] = v
+end)
+Menu.ComboBox("Combat", "Aim Assist", "Aim Part", Config['Silent Aim']['Hit Part'], {"Head", "UpperTorso", "HumanoidRootPart", "LowerTorso", "Closest Part"}, function(v)
+	Config['Silent Aim']['Hit Part'] = v
+	Config['Camera Lock']['Hit Part'] = v
+end)
+Menu.Slider("Combat", "Aim Assist", "Cam Smoothing", 1, 100, Config['Camera Lock']['Smoothing'], "", 0, function(v)
+	Config['Camera Lock']['Smoothing'] = v
+end)
+Menu.CheckBox("Combat", "Aim Assist", "Use Prediction", Config['Camera Lock']['Use Prediction'], function(v)
+	Config['Camera Lock']['Use Prediction'] = v
+	Config['Silent Aim']['Use Prediction'] = v
+end)
+Menu.Slider("Combat", "Aim Assist", "Prediction", 0, 0.5, Config['Camera Lock']['Prediction'], "s", 3, function(v)
+	Config['Camera Lock']['Prediction'] = v
+end)
+Menu.Slider("Combat", "Aim Assist", "Trigger Delay", 0, 1, Config['Trigger Bot']['Delay'], "s", 2, function(v)
+	Config['Trigger Bot']['Delay'] = v
+end)
+Menu.HitParts("Combat", "Aim Assist", "Hitboxes", function(part)
+	Config['Silent Aim']['Hit Part'] = part
+	Config['Camera Lock']['Hit Part'] = part
+end)
+
+Menu.CheckBox("Combat", "Weapon Mods", "Rapid Fire", Config['Rapid Fire']['Enabled'], function(v)
+	Config['Rapid Fire']['Enabled'] = v
+end)
+Menu.Slider("Combat", "Weapon Mods", "Rapid Delay", 0.01, 0.5, Config['Rapid Fire']['Delay'], "s", 2, function(v)
+	Config['Rapid Fire']['Delay'] = v
+end)
+Menu.CheckBox("Combat", "Weapon Mods", "Spread Mod", Config['Spread']['Enabled'], function(v)
+	Config['Spread']['Enabled'] = v
+end)
+Menu.Slider("Combat", "Weapon Mods", "Spread %", 0, 100, Config['Spread']['Amount'], "%", 0, function(v)
+	Config['Spread']['Amount'] = v
+end)
+Menu.CheckBox("Combat", "Weapon Mods", "Infinite Range", Config['Infinite Range']['Enabled'], function(v)
+	Config['Infinite Range']['Enabled'] = v
+	infRangeActive = v
+end)
+Menu.CheckBox("Combat", "Weapon Mods", "Auto Reload", Config['Misc']['Auto Reload'], function(v)
+	Config['Misc']['Auto Reload'] = v
+end)
+
+Menu.Container("Visuals", "ESP & FOV", "Left")
+Menu.Container("Visuals", "Hitbox & World", "Right")
+
+Menu.CheckBox("Visuals", "ESP & FOV", "Visual Awareness", Config['Visual Awareness']['Enabled'], function(v)
+	Config['Visual Awareness']['Enabled'] = v
+end)
+Menu.CheckBox("Visuals", "ESP & FOV", "Show Distance", Config['Visual Awareness']['Show Distance'], function(v)
+	Config['Visual Awareness']['Show Distance'] = v
+end)
+Menu.CheckBox("Visuals", "ESP & FOV", "Target Box FOV", Config['FOV']['Enabled'], function(v)
+	Config['FOV']['Enabled'] = v
+end)
+Menu.CheckBox("Visuals", "ESP & FOV", "Status HUD", Config['Settings']['Status HUD'], function(v)
+	Config['Settings']['Status HUD'] = v
+end)
+
+Menu.CheckBox("Visuals", "Hitbox & World", "Hitbox Expander", Config['Hitbox Expander']['Enabled'], function(v)
+	Config['Hitbox Expander']['Enabled'] = v
+end)
+Menu.CheckBox("Visuals", "Hitbox & World", "Visualize Hitbox", Config['Hitbox Expander']['Visualize'], function(v)
+	Config['Hitbox Expander']['Visualize'] = v
+end)
+Menu.Slider("Visuals", "Hitbox & World", "Hitbox Size", 2, 25, Config['Hitbox Expander']['Size'], "", 0, function(v)
+	Config['Hitbox Expander']['Size'] = v
+end)
+Menu.CheckBox("Visuals", "Hitbox & World", "Fullbright", Config['Misc']['Fullbright'], function(v)
+	Config['Misc']['Fullbright'] = v
+	local lighting = game:GetService("Lighting")
+	lighting.Brightness = v and 2 or 1
+	lighting.GlobalShadows = not v
+end)
+
+Menu.Container("Players", "Movement", "Left")
+Menu.Container("Players", "Checks & Utility", "Right")
+
+Menu.CheckBox("Players", "Movement", "Speed Mod", Config['Speed']['Enabled'], function(v)
+	Config['Speed']['Enabled'] = v
+end)
+Menu.Slider("Players", "Movement", "Speed Mult", 1, 100, Config['Speed']['Multiplier'], "x", 0, function(v)
+	Config['Speed']['Multiplier'] = v
+end)
+Menu.CheckBox("Players", "Movement", "Anti Fling", Config['Speed']['Anti Fling'], function(v)
+	Config['Speed']['Anti Fling'] = v
+end)
+Menu.CheckBox("Players", "Movement", "Spiderman", Config['Spiderman']['Enabled'], function(v)
+	Config['Spiderman']['Enabled'] = v
+end)
+Menu.CheckBox("Players", "Movement", "Super Jump", Config['Super Jump']['Enabled'], function(v)
+	Config['Super Jump']['Enabled'] = v
+end)
+Menu.Slider("Players", "Movement", "Jump Power", 50, 400, Config['Super Jump']['Power'], "", 0, function(v)
+	Config['Super Jump']['Power'] = v
+end)
+
+Menu.MultiSelect("Players", "Checks & Utility", "Target Checks", {
+	["Knock Check"] = Config['Settings']['Knock Check'],
+	["Visible Check"] = Config['Settings']['Visible Check'],
+	["Team Check"] = Config['Settings']['Team Check'],
+	["Alive Check"] = Config['Settings']['Alive Check'],
+}, function(vals)
+	Config['Settings']['Knock Check'] = vals["Knock Check"] == true
+	Config['Settings']['Visible Check'] = vals["Visible Check"] == true
+	Config['Settings']['Team Check'] = vals["Team Check"] == true
+	Config['Settings']['Alive Check'] = vals["Alive Check"] == true
+end)
+Menu.CheckBox("Players", "Checks & Utility", "Anti Stomp", Config['Misc']['Anti Stomp'], function(v)
+	Config['Misc']['Anti Stomp'] = v
+end)
+Menu.CheckBox("Players", "Checks & Utility", "Spectate Target", Config['Misc']['Spectate Target'], function(v)
+	Config['Misc']['Spectate Target'] = v
+	local cam = getCamera()
+	if not v and cam and player.Character then
+		cam.CameraSubject = player.Character:FindFirstChildOfClass("Humanoid")
+	end
+end)
+Menu.Button("Players", "Checks & Utility", "Reset Speed", function()
+	SpeedEnabled = false
+	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	if hum then hum.WalkSpeed = BaseSpeed end
+	Menu.Notify("WalkSpeed reset", 1.5)
+end)
+
+Menu.Container("Settings", "Menu & Keys", "Left")
+
+Menu.Button("Settings", "Menu & Keys", "Toggle Floating Button", function()
+	local btn = Menu.Screen:FindFirstChild("AscendMainToggle")
+	if btn then
+		btn.Visible = not btn.Visible
+		Menu.Notify("Main UI Button: " .. (btn.Visible and "Shown" or "Hidden"), 1.5)
+	end
+end)
+Menu.Button("Settings", "Menu & Keys", "Reset Target Lock", function()
+	isLocking = false
+	currentTarget = nil
+	lastVisibleTarget = nil
+	Menu.Notify("Target cleared", 1.5)
+end)
+-- Ascend.wtf - Full Script (Part 7/7: Main Menu Floating Toggle, Login UI & Loops)
+
+local mainToggleBtn = Instance.new("TextButton")
+mainToggleBtn.Name = "AscendMainToggle"
+mainToggleBtn.Size = UDim2.fromOffset(78, 24)
+mainToggleBtn.Position = UDim2.new(0.03, 0, 0.22, 0)
+mainToggleBtn.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+mainToggleBtn.BorderColor3 = Color3.fromRGB(45, 45, 45)
+mainToggleBtn.BorderMode = Enum.BorderMode.Inset
+mainToggleBtn.Font = Enum.Font.SourceSansSemibold
+mainToggleBtn.Text = "Ascend [ON]"
+mainToggleBtn.TextColor3 = Color3.new(1, 1, 1)
+mainToggleBtn.TextSize = 13
+mainToggleBtn.AutoButtonColor = false
+mainToggleBtn.Visible = false
+mainToggleBtn.ZIndex = 10
+mainToggleBtn.Parent = Menu.Screen
+CreateStroke(mainToggleBtn, Color3.new(), 1)
+CreateLine(mainToggleBtn, UDim2.new(1, -4, 0, 1), UDim2.new(0, 2, 1, -2), Menu.Accent)
+
+local function syncMainToggleVisual()
+	mainToggleBtn.Text = Menu.IsVisible and "Ascend [ON]" or "Ascend [OFF]"
+	mainToggleBtn.TextColor3 = Menu.IsVisible and Color3.new(1, 1, 1) or Color3.fromRGB(185, 185, 185)
+end
+
+do
+	local activeInput = nil
+	local dragStart = nil
+	local posStart = nil
+	local moved = false
+
+	mainToggleBtn.InputBegan:Connect(function(input)
+		if activeInput then return end
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			activeInput = input
+			dragStart = Vector2.new(input.Position.X, input.Position.Y)
+			posStart = mainToggleBtn.Position
+			moved = false
+		end
+	end)
+
+	UIS.InputChanged:Connect(function(input)
+		if not activeInput or input ~= activeInput then return end
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			local delta = Vector2.new(input.Position.X, input.Position.Y) - dragStart
+			if delta.Magnitude > 7 then
+				moved = true
+			end
+			if moved then
+				local screen = Menu.Screen.AbsoluteSize
+				local x = math.clamp(posStart.X.Offset + (screen.X * posStart.X.Scale) + delta.X, 0, math.max(0, screen.X - mainToggleBtn.AbsoluteSize.X))
+				local y = math.clamp(posStart.Y.Offset + (screen.Y * posStart.Y.Scale) + delta.Y, 0, math.max(0, screen.Y - mainToggleBtn.AbsoluteSize.Y))
+				mainToggleBtn.Position = UDim2.fromOffset(x, y)
+			end
+		end
+	end)
+
+	UIS.InputEnded:Connect(function(input)
+		if not activeInput or input ~= activeInput then return end
+		local wasTap = not moved
+		activeInput = nil
+		if wasTap and loggedIn then
+			Menu:SetVisible(not Menu.IsVisible)
+			syncMainToggleVisual()
+		end
+	end)
+end
+
+local loginGui = Instance.new("ScreenGui")
+loginGui.Name = "AscendLogin"
+loginGui.ResetOnSpawn = false
+loginGui.Parent = playerGui
+
+local login = Instance.new("Frame")
+login.Size = UDim2.new(0, 360, 0, 300)
+login.Position = UDim2.new(0.5, -180, 0.5, -150)
+login.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+login.BorderColor3 = Color3.fromRGB(40, 40, 40)
+login.BorderMode = Enum.BorderMode.Inset
+login.Parent = loginGui
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, 0, 0, 48)
+title.BackgroundTransparency = 1
+title.RichText = true
+title.Text = '<font color="#FF0000">Ascend</font>.wtf'
+title.Font = Enum.Font.SourceSans
+title.TextSize = 22
+title.TextColor3 = Color3.new(1, 1, 1)
+title.Parent = login
+
+local function loginBox(y, ph)
+	local b = Instance.new("TextBox")
+	b.Size = UDim2.new(0, 220, 0, 38)
+	b.Position = UDim2.new(0.5, -110, 0, y)
+	b.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+	b.BorderColor3 = Color3.fromRGB(45, 45, 45)
+	b.BorderMode = Enum.BorderMode.Inset
+	b.TextColor3 = Color3.new(1, 1, 1)
+	b.PlaceholderText = ph
+	b.Font = Enum.Font.SourceSans
+	b.TextSize = 16
+	b.ClearTextOnFocus = false
+	b.Parent = login
+	return b
+end
+
+local userBox = loginBox(62, "username")
+local passBox = loginBox(110, "password")
+
+local err = Instance.new("TextLabel")
+err.Size = UDim2.new(1, 0, 0, 20)
+err.Position = UDim2.new(0, 0, 0, 154)
+err.BackgroundTransparency = 1
+err.Text = ""
+err.TextColor3 = Color3.fromRGB(255, 0, 0)
+err.Font = Enum.Font.SourceSans
+err.TextSize = 14
+err.Parent = login
+
+local loginBtn = Instance.new("TextButton")
+loginBtn.Size = UDim2.new(0, 220, 0, 38)
+loginBtn.Position = UDim2.new(0.5, -110, 0, 180)
+loginBtn.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+loginBtn.BorderColor3 = Color3.fromRGB(45, 45, 45)
+loginBtn.BorderMode = Enum.BorderMode.Inset
+loginBtn.Text = "LOGIN"
+loginBtn.TextColor3 = Color3.new(1, 1, 1)
+loginBtn.Font = Enum.Font.SourceSansSemibold
+loginBtn.TextSize = 16
+loginBtn.Parent = login
+
+local autoBtn = Instance.new("TextButton")
+autoBtn.Size = UDim2.new(0, 220, 0, 30)
+autoBtn.Position = UDim2.new(0.5, -110, 0, 224)
+autoBtn.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+autoBtn.BorderSizePixel = 0
+autoBtn.Text = "Autofill my login"
+autoBtn.TextColor3 = Color3.new(1, 1, 1)
+autoBtn.Font = Enum.Font.SourceSansSemibold
+autoBtn.TextSize = 14
+autoBtn.Parent = login
+
+local regBtn = Instance.new("TextButton")
+regBtn.Size = UDim2.new(1, 0, 0, 24)
+regBtn.Position = UDim2.new(0, 0, 0, 264)
+regBtn.BackgroundTransparency = 1
+regBtn.RichText = true
+regBtn.Text = 'Register <font color="#FF0000">Here</font>'
+regBtn.TextColor3 = Color3.new(1, 1, 1)
+regBtn.Font = Enum.Font.SourceSans
+regBtn.TextSize = 14
+regBtn.Parent = login
+
+local regFrame = login:Clone()
+regFrame.Visible = false
+regFrame.Parent = loginGui
+for _, v in ipairs(regFrame:GetChildren()) do v:Destroy() end
+
+local function regBox(y, ph)
+	local b = Instance.new("TextBox")
+	b.Size = UDim2.new(0, 220, 0, 38)
+	b.Position = UDim2.new(0.5, -110, 0, y)
+	b.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+	b.BorderColor3 = Color3.fromRGB(45, 45, 45)
+	b.BorderMode = Enum.BorderMode.Inset
+	b.TextColor3 = Color3.new(1, 1, 1)
+	b.PlaceholderText = ph
+	b.Font = Enum.Font.SourceSans
+	b.TextSize = 16
+	b.ClearTextOnFocus = false
+	b.Parent = regFrame
+	return b
+end
+
+local rTitle = Instance.new("TextLabel")
+rTitle.Size = UDim2.new(1, 0, 0, 48)
+rTitle.BackgroundTransparency = 1
+rTitle.Text = "Make an account"
+rTitle.Font = Enum.Font.SourceSansSemibold
+rTitle.TextSize = 20
+rTitle.TextColor3 = Color3.new(1, 1, 1)
+rTitle.Parent = regFrame
+
+local newUser = regBox(52, "new username")
+local newPass = regBox(100, "new password")
+local keyBox = regBox(148, "key from owner")
+
+local rErr = Instance.new("TextLabel")
+rErr.Size = UDim2.new(1, 0, 0, 20)
+rErr.Position = UDim2.new(0, 0, 0, 192)
+rErr.BackgroundTransparency = 1
+rErr.Text = ""
+rErr.TextColor3 = Color3.fromRGB(255, 0, 0)
+rErr.Font = Enum.Font.SourceSans
+rErr.TextSize = 14
+rErr.Parent = regFrame
+
+local createBtn = Instance.new("TextButton")
+createBtn.Size = UDim2.new(0, 220, 0, 38)
+createBtn.Position = UDim2.new(0.5, -110, 0, 216)
+createBtn.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+createBtn.BorderSizePixel = 0
+createBtn.Text = "Create account"
+createBtn.TextColor3 = Color3.new(1, 1, 1)
+createBtn.Font = Enum.Font.SourceSansSemibold
+createBtn.TextSize = 16
+createBtn.Parent = regFrame
+
+local backBtn = Instance.new("TextButton")
+backBtn.Size = UDim2.new(1, 0, 0, 24)
+backBtn.Position = UDim2.new(0, 0, 0, 262)
+backBtn.BackgroundTransparency = 1
+backBtn.Text = "Back to login"
+backBtn.TextColor3 = Color3.fromRGB(170, 170, 170)
+backBtn.Font = Enum.Font.SourceSans
+backBtn.TextSize = 14
+backBtn.Parent = regFrame
+
+autoBtn.MouseButton1Click:Connect(function()
+	userBox.Text = SAVED_USER
+	passBox.Text = SAVED_PASS
+	err.Text = "Filled from saved login"
+	err.TextColor3 = Color3.fromRGB(120, 220, 120)
+end)
+
+loginBtn.MouseButton1Click:Connect(function()
+	if accounts[userBox.Text] and accounts[userBox.Text] == passBox.Text then
+		loggedIn = true
+		loginGui:Destroy()
+		Menu:SetVisible(true)
+		Menu:SetTab("Combat")
+		mainToggleBtn.Visible = true
+		syncMainToggleVisual()
+	else
+		err.Text = "Incorrect user or pass"
+		err.TextColor3 = Color3.fromRGB(255, 0, 0)
+	end
+end)
+
+regBtn.MouseButton1Click:Connect(function()
+	login.Visible = false
+	regFrame.Visible = true
+end)
+backBtn.MouseButton1Click:Connect(function()
+	regFrame.Visible = false
+	login.Visible = true
+end)
+createBtn.MouseButton1Click:Connect(function()
+	local u, p, k = newUser.Text, newPass.Text, keyBox.Text
+	if k ~= OWNER_KEY then
+		rErr.Text = "Invalid key"
+	elseif u == "" or p == "" then
+		rErr.Text = "Fill in all fields"
+	elseif accounts[u] then
+		rErr.Text = "Username taken"
+	else
+		accounts[u] = p
+		SAVED_USER, SAVED_PASS = u, p
+		rErr.Text = "Account created! Go login now"
+		rErr.TextColor3 = Color3.fromRGB(120, 220, 120)
+		task.wait(0.8)
+		regFrame.Visible = false
+		login.Visible = true
+		userBox.Text, passBox.Text = u, p
+	end
+end)
+
+UIS.InputBegan:Connect(function(input, gpe)
+	if gpe or not loggedIn then return end
+	if input.KeyCode == Enum.KeyCode.RightControl then
+		Menu:SetVisible(not Menu.IsVisible)
+		syncMainToggleVisual()
+	end
+end)
+
+local hudGui = Instance.new("ScreenGui")
+hudGui.Name = "AscendStatusHUD"
+hudGui.ResetOnSpawn = false
+hudGui.Parent = CoreGui
+
+local hudText = Instance.new("TextLabel")
+hudText.AnchorPoint = Vector2.new(0.5, 1)
+hudText.Position = UDim2.new(0.5, 0, 1, -110)
+hudText.Size = UDim2.new(0, 260, 0, 140)
+hudText.BackgroundTransparency = 1
+hudText.TextXAlignment = Enum.TextXAlignment.Center
+hudText.TextYAlignment = Enum.TextYAlignment.Bottom
+hudText.Font = Enum.Font.GothamBlack
+hudText.TextSize = 18
+hudText.RichText = true
+hudText.TextStrokeTransparency = 0
+hudText.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+hudText.Parent = hudGui
+
+UIS.InputBegan:Connect(function(input, processed)
+	if processed or not loggedIn then return end
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		rapidFireActive = true
+	end
+
+	local kc = input.KeyCode
+	if kc == Enum.KeyCode[Config['Keybinds']['Target Lock']['Key']] then
+		local mode = Config['Keybinds']['Target Lock']['Mode']
+		if mode == 'Toggle' then
+			if isLocking then
+				isLocking = false
+				currentTarget = nil
+				lastVisibleTarget = nil
+			else
+				local t = findClosestTarget()
+				if t then
+					currentTarget = t
+					lastVisibleTarget = t
+					isLocking = true
+				end
+			end
+		elseif mode == 'Hold' then
+			local t = findClosestTarget()
+			if t then
+				currentTarget = t
+				lastVisibleTarget = t
+				isLocking = true
+			end
+		end
+	elseif kc == Enum.KeyCode[Config['Keybinds']['Trigger Bot']['Key']] then
+		if Config['Keybinds']['Trigger Bot']['Mode'] == 'Toggle' then
+			triggerEnabled = not triggerEnabled
+		else
+			triggerEnabled = true
+		end
+	elseif kc == Enum.KeyCode[Config['Keybinds']['Speed']] then
+		SpeedEnabled = not SpeedEnabled
+		if not SpeedEnabled then
+			local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+			if hum then hum.WalkSpeed = BaseSpeed end
+		end
+	elseif Config['Keybinds']['ESP'] ~= "" and kc == Enum.KeyCode[Config['Keybinds']['ESP']] then
+		Config['Visual Awareness']['Enabled'] = not Config['Visual Awareness']['Enabled']
+	elseif kc == Enum.KeyCode[Config['Keybinds']['Super Jump']] then
+		superJumpActive = not superJumpActive
+	elseif kc == Enum.KeyCode[Config['Keybinds']['Infinite Range']] then
+		infRangeActive = not infRangeActive
+	end
+end)
+
+UIS.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		rapidFireActive = false
+	end
+	if input.KeyCode == Enum.KeyCode[Config['Keybinds']['Target Lock']['Key']] and Config['Keybinds']['Target Lock']['Mode'] == 'Hold' then
+		isLocking = false
+		currentTarget = nil
+		lastVisibleTarget = nil
+	elseif input.KeyCode == Enum.KeyCode[Config['Keybinds']['Trigger Bot']['Key']] and Config['Keybinds']['Trigger Bot']['Mode'] == 'Hold' then
+		triggerEnabled = false
+	end
+end)
+
+RunService.Heartbeat:Connect(function()
+	if not loggedIn then return end
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local now = os.clock()
+
+	if Config['Super Jump']['Enabled'] and hum and root then
+		local holdingKey = UIS:IsKeyDown(Enum.KeyCode[Config['Keybinds']['Super Jump']])
+		if holdingKey and hum.FloorMaterial ~= Enum.Material.Air and (now - lastSuperJump) >= Config['Super Jump']['Cooldown'] then
+			lastSuperJump = now
+			root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, Config['Super Jump']['Power'], root.AssemblyLinearVelocity.Z)
+		end
+	end
+
+	if Config['Rapid Fire']['Enabled'] and rapidFireActive and char then
+		local tool = char:FindFirstChildOfClass("Tool")
+		if isWeaponAllowed(tool, Config['Rapid Fire']['Specific Weapons']) and tool.Enabled then
+			if (now - lastRapidShot) >= math.max(Config['Rapid Fire']['Delay'], 0.01) then
+				lastRapidShot = now
+				tool:Activate()
+			end
+		end
+	end
+
+	if Config['Misc']['Auto Reload'] and char then
+		local tool = char:FindFirstChildOfClass("Tool")
+		local ammo = tool and tool:FindFirstChild("Ammo")
+		if ammo and ammo:IsA("IntValue") and ammo.Value <= 0 then
+			local reloadEvent = tool:FindFirstChild("Reload") or tool:FindFirstChildWhichIsA("RemoteEvent", true)
+			if reloadEvent and reloadEvent:IsA("RemoteEvent") then
+				reloadEvent:FireServer()
+			end
+		end
+	end
+
+	if Config['Misc']['Anti Stomp'] and isSelfKnocked() and hum then
+		hum.Health = 0
+	end
+end)
+
+RunService.RenderStepped:Connect(function()
+	if not loggedIn then
+		hudText.Visible = false
+		return
+	end
+
+	if isSelfKnocked() and isLocking then
+		currentTarget = nil
+		isLocking = false
+		lastVisibleTarget = nil
+	end
+
+	TriggerBot()
+
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local cam = getCamera()
+
+	if SpeedEnabled and Config['Speed']['Enabled'] and hum then
+		local targetSpd = BaseSpeed * Config['Speed']['Multiplier']
+		if hum.WalkSpeed ~= targetSpd then
+			hum.WalkSpeed = targetSpd
+		end
+		if Config['Speed']['Anti Fling'] and root then
+			local vel = root.AssemblyLinearVelocity
+			if math.abs(vel.Y) > 50 then
+				root.AssemblyLinearVelocity = Vector3.new(vel.X, 0, vel.Z)
+			end
+		end
+	end
+
+	if Config['Hitbox Expander']['Enabled'] then
+		local sz = Vector3.new(Config['Hitbox Expander']['Size'], Config['Hitbox Expander']['Size'], Config['Hitbox Expander']['Size'])
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if plr ~= player and plr.Character then
+				local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+				if hrp and hrp:IsA("BasePart") then
+					hrp.Size = sz
+					if Config['Hitbox Expander']['Visualize'] then
+						hrp.Transparency = 0.7
+						hrp.Color = Color3.fromRGB(0, 170, 255)
+						hrp.Material = Enum.Material.Neon
+						hrp.CanCollide = false
+					else
+						hrp.Transparency = 1
+					end
+				end
+			end
+		end
+	end
+
+	if Config['Spiderman']['Enabled'] and hum and root then
+		local params = RaycastParams.new()
+		params.FilterDescendantsInstances = {char}
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		local foundWall = false
+		for _, dir in ipairs({root.CFrame.LookVector * 3, root.CFrame.RightVector * 3, -root.CFrame.RightVector * 3}) do
+			if Workspace:Raycast(root.Position, dir, params) then
+				foundWall = true
+				break
+			end
+		end
+
+		local bv = root:FindFirstChild("SpidermanVelocity")
+		if foundWall then
+			if hum:GetState() ~= Enum.HumanoidStateType.Climbing then
+				hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, true)
+				hum:ChangeState(Enum.HumanoidStateType.Climbing)
+			end
+			if not bv then
+				bv = Instance.new("BodyVelocity")
+				bv.Name = "SpidermanVelocity"
+				bv.MaxForce = Vector3.new(0, 4000, 0)
+				bv.Velocity = Vector3.zero
+				bv.Parent = root
+			end
+		elseif bv then
+			bv:Destroy()
+		end
+	elseif root and root:FindFirstChild("SpidermanVelocity") then
+		root.SpidermanVelocity:Destroy()
+	end
+
+	if (Config['Infinite Range']['Enabled'] or infRangeActive) and char then
+		local tool = char:FindFirstChildOfClass("Tool")
+		if tool then
+			for _, propName in ipairs({"Range", "MaxRange", "FireRange", "Distance", "MaxDistance"}) do
+				local val = tool:FindFirstChild(propName)
+				if val and val:IsA("NumberValue") then
+					val.Value = Config['Infinite Range']['Max Range']
+				end
+			end
+		end
+	end
+
+	if Config['Misc']['Spectate Target'] and cam and currentTarget and currentTarget.Parent then
+		local tHum = currentTarget.Parent:FindFirstChildOfClass("Humanoid")
+		if tHum then cam.CameraSubject = tHum end
+	end
+
+	updateFOVBox()
+	refreshESP()
+
+	if Config['Camera Lock']['Enabled'] then
+		applyCameraLock()
+	end
+
+	hudText.Visible = Config['Settings']['Status HUD']
+	if Config['Settings']['Status HUD'] then
+		local lines = {
+			'<b><font color="rgb(255,0,0)">Ascend.wtf</font></b>',
+			SpeedEnabled and '<font color="rgb(210,210,210)">speed:</font><font color="rgb(50,205,50)">true</font>' or '<font color="rgb(210,210,210)">speed:false</font>',
+			(Config['Silent Aim']['Enabled'] and currentTarget) and '<font color="rgb(210,210,210)">silent:</font><font color="rgb(50,205,50)">true</font>' or '<font color="rgb(210,210,210)">silent:false</font>',
+			(Config['Trigger Bot']['Enabled'] and triggerEnabled) and '<font color="rgb(210,210,210)">trigger:</font><font color="rgb(50,205,50)">true</font>' or '<font color="rgb(210,210,210)">trigger:false</font>',
+			(Config['Infinite Range']['Enabled'] or infRangeActive) and '<font color="rgb(210,210,210)">range:</font><font color="rgb(50,205,50)">true</font>' or '<font color="rgb(210,210,210)">range:false</font>',
+		}
+		hudText.Text = table.concat(lines, "\n")
+	end
+end)
+
+return Menu
