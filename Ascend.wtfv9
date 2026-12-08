@@ -10,8 +10,38 @@ local Mouse = LocalPlayer:GetMouse()
 local Camera = Workspace.CurrentCamera
 
 local URL = "https://raw.githubusercontent.com/Terriferlolfree/Terriferlolfree/refs/heads/main/test-branch-mobile-v2-fixed.lua.txt"
-local Library = loadstring(game:HttpGet(URL))()
-local Options = getgenv().Options
+
+local function loadUiLibrary(url)
+	local fetcher = (type(game.HttpGet) == "function" and function(u) return game:HttpGet(u) end)
+		or (type(syn) == "table" and type(syn.request) == "function" and function(u)
+			local res = syn.request({ Url = u, Method = "GET" })
+			return res and res.Body
+		end)
+		or (type(request) == "function" and function(u)
+			local res = request({ Url = u, Method = "GET" })
+			return res and res.Body
+		end)
+
+	local loader = (type(loadstring) == "function" and loadstring)
+		or (type(load) == "function" and load)
+
+	assert(fetcher, "No HTTP getter available in current environment")
+	assert(loader, "No Lua string loader available in current environment")
+
+	local okHttp, source = pcall(fetcher, url)
+	assert(okHttp and type(source) == "string" and #source > 0, "Failed to fetch UI library from URL")
+
+	local compiled, compileErr = loader(source)
+	assert(type(compiled) == "function", tostring(compileErr or "Failed to compile UI library"))
+
+	local okLib, lib = pcall(compiled)
+	assert(okLib and type(lib) == "table", tostring(lib or "UI library did not return a table"))
+
+	return lib
+end
+
+local Library = loadUiLibrary(URL)
+local Options = (type(getgenv) == "function" and getgenv().Options) or {}
 
 local Window = Library:CreateWindow({
 	Title = "Ascend.wtf",
@@ -152,6 +182,7 @@ local OwnerTagOffsetY = 4.2
 local OwnerTagSpeed = 2.2
 local OwnerTagGui, OwnerTagLabel, OwnerTagGradient, OwnerTagStroke, OwnerTagTween
 local OwnerCharConn, OwnerHumConn
+
 -- MIC & PLAYER CONTROLS STATE
 local FlyActive = false
 local FlyMethod = "CFrame"
@@ -175,223 +206,6 @@ local NoSpreadEnabled = false
 local NoSpreadAmount = 100
 local SpectatingTarget = nil
 local ViewUiBtn = nil
-
--- SHARED HELPERS
-local function getRainbowColor(offset)
-	local hue = (os.clock() * 0.35 + (offset or 0)) % 1
-	return Color3.fromHSV(hue, 1, 1)
-end
-
-local function loopTween(obj, duration, goal)
-	local tween = TweenService:Create(
-		obj,
-		TweenInfo.new(duration, Enum.EasingStyle.Linear, Enum.EasingDirection.In, -1, false),
-		goal
-	)
-	tween:Play()
-	return tween
-end
-
-local function makeDraggable(guiObject, onClickCallback)
-	local dragging = false
-	local moved = false
-	local activeInput = nil
-	local dragStart = Vector2.zero
-	local startPos = guiObject.Position
-
-	guiObject.Active = true
-	guiObject.AutoButtonColor = false
-
-	guiObject.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			dragging = true
-			moved = false
-			activeInput = input
-			dragStart = Vector2.new(input.Position.X, input.Position.Y)
-			startPos = guiObject.Position
-		end
-	end)
-
-	UserInputService.InputChanged:Connect(function(input)
-		if not dragging or input ~= activeInput then return end
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
-local Workspace = game:GetService("Workspace")
-local Lighting = game:GetService("Lighting")
-local TweenService = game:GetService("TweenService")
-
-local LocalPlayer = Players.LocalPlayer
-local Mouse = LocalPlayer:GetMouse()
-local Camera = Workspace.CurrentCamera
-
-local URL = "https://raw.githubusercontent.com/Terriferlolfree/Terriferlolfree/refs/heads/main/test-branch-mobile-v2-fixed.lua.txt"
-local Library = loadstring(game:HttpGet(URL))()
-local Options = getgenv().Options
-
-local Window = Library:CreateWindow({
-	Title = "Ascend.wtf",
-	Center = true,
-	AutoShow = true,
-	Resizable = true,
-	TabPadding = 10,
-})
-
-local Tabs = {
-	Combat = Window:AddTab("Combat"),
-	Visuals = Window:AddTab("Visuals"),
-	Mic = Window:AddTab("Mic"),
-	Settings = Window:AddTab("Settings"),
-}
-
--- CAMLOCK & FOV STATE
-local CamlockActive = false
-local LockedTarget = nil
-local DeathCheckEnabled = true
-local PredictionVal = 0
-local SmoothnessVal = 0.5
-local AimPartName = "HumanoidRootPart"
-
-local FovEnabled = false
-local FovRadius = 120
-local FovSides = 48
-local FovThickness = 1.5
-local FovTransparency = 0
-local FovFilled = false
-local FovOutline = true
-local FovRainbow = false
-local FovPulse = false
-local FovPulseSpeed = 5
-local FovColor = Color3.fromRGB(160, 120, 255)
-local FovOutlineColor = Color3.fromRGB(0, 0, 0)
-local FovAnchorMode = "Screen Center"
-
--- HITBOX EXPANDER STATE
-local HitboxEnabled = false
-local HitboxTargetPart = "HumanoidRootPart"
-local HitboxSize = 10
-local HitboxRefreshTime = 5
-local HitboxTransparency = 0.65
-local HitboxMaterialName = "ForceField"
-local HitboxColor = Color3.fromRGB(255, 70, 70)
-local HitboxRainbow = false
-local HitboxPartCache = {}
-local HitboxOriginalCache = {}
--- TRIGGERBOT STATE
-local TriggerBotEnabled = false
-local TriggerBotActive = true
-local TriggerDelay = 0.1
-local TriggerCooldown = 0.12
-local TriggerMode = "Always"
-local TriggerCheckKO = true
-local TriggerCheckTeam = false
-local TriggerRequireTool = true
-local TriggerMaxDistance = 250
-local TriggerBlacklistEnabled = false
-local TriggerBlacklistedTools = {}
-local TriggerLastShot = 0
-local TriggerPending = false
-
--- BILLBOARD GRADIENT ESP CONFIG & STATE
-local DARK_GRAY = Color3.fromRGB(60, 60, 60)
-local WHITE_TRANSPARENCY = 0.8
-local GRAY_TRANSPARENCY = 0.3
-local NAME_SPEED = 2
-local HP_SPEED = 2
-local FILL_ROTATE_SPEED = 4
-local BOX_WIDTH_SCALE = 0.5
-local BOX_HEIGHT_SCALE = 0.6667
-local BAR_WIDTH = 2
-local NAME_W, NAME_H = 90, 14
-
-local EspEnabled = false
-local EspTeamCheck = false
-local EspUseTeamColor = false
-local EspRainbow = false
-local EspShowBox = true
-local EspBoxFilled = true
-local EspBoxFillTransparency = 0.75
-local EspBoxFillColor = Color3.fromRGB(126, 126, 250)
-local EspBoxFillGradientEnd = DARK_GRAY
-local EspBoxThickness = 1
-local EspBoxColor = Color3.fromRGB(126, 126, 250)
-local EspBoxGradientEnd = DARK_GRAY
-local EspShowName = true
-local EspNameDisplayMode = "Display (@User)"
-local EspNameGradientEnabled = true
-local EspNameStartColor = Color3.fromRGB(255, 0, 120)
-local EspNameMidColor = Color3.fromRGB(255, 255, 255)
-local EspNameEndColor = Color3.fromRGB(0, 200, 255)
-local EspShowTool = false
-local EspToolColor = Color3.fromRGB(210, 210, 255)
-local EspShowHealth = true
-local EspHpFullColor = Color3.fromRGB(0, 255, 0)
-local EspHpMidColor = Color3.fromRGB(255, 150, 0)
-local EspHpLowColor = Color3.fromRGB(255, 0, 0)
-local EspTextSize = 13
-local EspNameOffsetY = 3.6
-local EspTextColor = Color3.fromRGB(255, 255, 255)
-local EspHighlightTarget = true
-local EspTargetColor = Color3.fromRGB(110, 255, 140)
-local BillboardEspPool = {}
-
--- LOCAL OWNER TAG STATE
-local OWNER_TAG_FONTS = {
-	GothamBlack = Enum.Font.GothamBlack,
-	GothamBold = Enum.Font.GothamBold,
-	GothamSemibold = Enum.Font.GothamSemibold,
-	SourceSansBold = Enum.Font.SourceSansBold,
-	FredokaOne = Enum.Font.FredokaOne,
-	Code = Enum.Font.Code,
-	Arcade = Enum.Font.Arcade,
-	Cartoon = Enum.Font.Cartoon,
-	Fantasy = Enum.Font.Fantasy,
-	Antique = Enum.Font.Antique,
-}
-
-local OwnerTagEnabled = true
-local OwnerTagPrefix = "[owner]"
-local OwnerTagShowDisplayName = true
-local OwnerTagShowDistance = false
-local OwnerTagFontName = "GothamBlack"
-local OwnerTagTextColor = Color3.fromRGB(255, 255, 255)
-local OwnerTagGradStart = Color3.fromRGB(255, 75, 175)
-local OwnerTagGradMid = Color3.fromRGB(255, 255, 255)
-local OwnerTagGradEnd = Color3.fromRGB(115, 215, 255)
-local OwnerTagGradientEnabled = true
-local OwnerTagGlowEnabled = true
-local OwnerTagGlowColor = Color3.fromRGB(190, 120, 255)
-local OwnerTagTextSize = 15
-local OwnerTagWidth = 175
-local OwnerTagHeight = 18
-local OwnerTagOffsetY = 4.2
-local OwnerTagSpeed = 2.2
-local OwnerTagGui, OwnerTagLabel, OwnerTagGradient, OwnerTagStroke, OwnerTagTween
-local OwnerCharConn, OwnerHumConn
--- MIC & PLAYER CONTROLS STATE
-local FlyActive = false
-local FlyMethod = "CFrame"
-local FlySpeedVal = 60
-local SpeedActive = false
-local SpeedMethod = "WalkSpeed Multiplier"
-local SpeedVal = 2
-local BaseWalkSpeed = 16
-local NoclipActive = false
-local NoclipCollideCache = {}
-local NoFogEnabled = false
-local SavedFogState = nil
-local NoVoidEnabled = false
-local SavedFallenPartsDestroyHeight = nil
-local AntiStompEnabled = false
-local AntiStompLoop = nil
-local RapidFireEnabled = false
-local RapidFireDelay = 0.01
-local RapidFireFiring = false
-local NoSpreadEnabled = false
-local NoSpreadAmount = 100
-local SpectatingTarget = nil
-local ViewUiBtn = nil
-
 -- SHARED HELPERS
 local function getRainbowColor(offset)
 	local hue = (os.clock() * 0.35 + (offset or 0)) % 1
@@ -487,23 +301,37 @@ local FlyFloatingGui, FlyFloatingBtn
 local SpeedFloatingGui, SpeedFloatingBtn
 local NoclipFloatingGui, NoclipFloatingBtn
 
-local FovCircleOutline = Drawing.new("Circle")
-FovCircleOutline.Visible = false
-FovCircleOutline.Color = FovOutlineColor
-FovCircleOutline.Thickness = FovThickness + 2
-FovCircleOutline.Filled = false
+local function safeCreateDrawing(kind, props)
+	if type(Drawing) ~= "table" or type(Drawing.new) ~= "function" then
+		return nil
+	end
+	local ok, obj = pcall(Drawing.new, kind)
+	if not ok or not obj then return nil end
+	for k, v in pairs(props) do
+		pcall(function() obj[k] = v end)
+	end
+	return obj
+end
 
-local FovCircle = Drawing.new("Circle")
-FovCircle.Visible = false
-FovCircle.Radius = FovRadius
-FovCircle.NumSides = FovSides
-FovCircle.Filled = FovFilled
-FovCircle.Thickness = FovThickness
-FovCircle.Color = FovColor
+local FovCircleOutline = safeCreateDrawing("Circle", {
+	Visible = false,
+	Color = FovOutlineColor,
+	Thickness = FovThickness + 2,
+	Filled = false,
+})
+
+local FovCircle = safeCreateDrawing("Circle", {
+	Visible = false,
+	Radius = FovRadius,
+	NumSides = FovSides,
+	Filled = FovFilled,
+	Thickness = FovThickness,
+	Color = FovColor,
+})
 
 local function hideFovDrawing()
-	FovCircle.Visible = false
-	FovCircleOutline.Visible = false
+	if FovCircle then pcall(function() FovCircle.Visible = false end) end
+	if FovCircleOutline then pcall(function() FovCircleOutline.Visible = false end) end
 end
 
 local R6_FALLBACKS = {
@@ -567,7 +395,7 @@ local function isTeammate(player)
 end
 
 local function getFovCenter(viewportSize)
-	if FovAnchorMode == "Floating C" and FloatingGui and FloatingGui.Enabled then
+	if FovAnchorMode == "Floating C" and FloatingGui and FloatingGui.Enabled and FloatingBtn then
 		local absPos = FloatingBtn.AbsolutePosition
 		local absSize = FloatingBtn.AbsoluteSize
 		return Vector2.new(absPos.X + absSize.X * 0.5, absPos.Y + absSize.Y * 0.5)
@@ -713,7 +541,7 @@ local function createHitboxProxy(targetPart)
 	}
 end
 
-local function syncRootHitboxDirect(plr, char)
+local function syncRootHitboxDirect(char)
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local root = hum and hum.RootPart
 	if not root or not root:IsA("BasePart") then return end
@@ -746,7 +574,7 @@ local function updateHitboxes()
 
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr.UserId ~= LocalPlayer.UserId and plr.Character and isAlive(plr.Character) then
-			syncRootHitboxDirect(plr, plr.Character)
+			syncRootHitboxDirect(plr.Character)
 
 			local part = resolveAimPart(plr.Character, HitboxTargetPart)
 			if part and part:IsA("BasePart") then
@@ -2715,7 +2543,7 @@ local renderConn = RunService.RenderStepped:Connect(function()
 		end
 	end
 
-	if FovEnabled then
+	if FovEnabled and FovCircle then
 		local fovCenter = getFovCenter(viewportSize)
 		local activeFovColor = FovRainbow and getRainbowColor(0.65) or FovColor
 		local activeFovRadius = FovRadius
@@ -2724,25 +2552,29 @@ local renderConn = RunService.RenderStepped:Connect(function()
 		end
 		local fovOpacity = 1 - FovTransparency
 
-		FovCircle.Position = fovCenter
-		FovCircle.Radius = activeFovRadius
-		FovCircle.NumSides = FovSides
-		FovCircle.Filled = FovFilled
-		FovCircle.Thickness = FovThickness
-		FovCircle.Color = activeFovColor
-		FovCircle.Transparency = fovOpacity
-		FovCircle.Visible = true
+		pcall(function()
+			FovCircle.Position = fovCenter
+			FovCircle.Radius = activeFovRadius
+			FovCircle.NumSides = FovSides
+			FovCircle.Filled = FovFilled
+			FovCircle.Thickness = FovThickness
+			FovCircle.Color = activeFovColor
+			FovCircle.Transparency = fovOpacity
+			FovCircle.Visible = true
+		end)
 
-		if FovOutline then
-			FovCircleOutline.Position = fovCenter
-			FovCircleOutline.Radius = activeFovRadius
-			FovCircleOutline.NumSides = FovSides
-			FovCircleOutline.Thickness = FovThickness + 2
-			FovCircleOutline.Color = FovOutlineColor
-			FovCircleOutline.Transparency = fovOpacity
-			FovCircleOutline.Visible = true
-		else
-			FovCircleOutline.Visible = false
+		if FovOutline and FovCircleOutline then
+			pcall(function()
+				FovCircleOutline.Position = fovCenter
+				FovCircleOutline.Radius = activeFovRadius
+				FovCircleOutline.NumSides = FovSides
+				FovCircleOutline.Thickness = FovThickness + 2
+				FovCircleOutline.Color = FovOutlineColor
+				FovCircleOutline.Transparency = fovOpacity
+				FovCircleOutline.Visible = true
+			end)
+		elseif FovCircleOutline then
+			pcall(function() FovCircleOutline.Visible = false end)
 		end
 	else
 		hideFovDrawing()
@@ -2795,8 +2627,8 @@ Library:OnUnload(function()
 	if steppedConn then steppedConn:Disconnect() end
 	if heartbeatConn then heartbeatConn:Disconnect() end
 	if renderConn then renderConn:Disconnect() end
-	if FovCircle then FovCircle:Remove() end
-	if FovCircleOutline then FovCircleOutline:Remove() end
+	if FovCircle then pcall(function() FovCircle:Remove() end) end
+	if FovCircleOutline then pcall(function() FovCircleOutline:Remove() end) end
 	if FloatingGui then FloatingGui:Destroy() end
 	if FlyFloatingGui then FlyFloatingGui:Destroy() end
 	if SpeedFloatingGui then SpeedFloatingGui:Destroy() end
