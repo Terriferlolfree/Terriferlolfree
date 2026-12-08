@@ -10,14 +10,8 @@ local Mouse = LocalPlayer:GetMouse()
 local Camera = Workspace.CurrentCamera
 
 local URL = "https://raw.githubusercontent.com/Terriferlolfree/Terriferlolfree/refs/heads/main/test-branch-mobile-v2-fixed.lua.txt"
-local okLib, Library = pcall(function()
-	return loadstring(game:HttpGet(URL))()
-end)
-if not okLib or type(Library) ~= "table" then
-	warn("[Ascend] UI library failed to load: " .. tostring(Library))
-	return
-end
-local Options = Library.Options or (type(getgenv) == "function" and getgenv().Options) or {}
+local Library = loadstring(game:HttpGet(URL))()
+local Options = getgenv().Options
 
 local Window = Library:CreateWindow({
 	Title = "Ascend.wtf",
@@ -34,26 +28,39 @@ local Tabs = {
 	Settings = Window:AddTab("Settings"),
 }
 
--- CAMLOCK STATE
+-- CAMLOCK & FOV STATE
 local CamlockActive = false
 local LockedTarget = nil
 local DeathCheckEnabled = true
 local PredictionVal = 0
-local SmoothnessVal = 1
+local SmoothnessVal = 0.5
 local AimPartName = "HumanoidRootPart"
-local SavedCameraType = nil
+
+local FovEnabled = false
+local FovRadius = 120
+local FovSides = 48
+local FovThickness = 1.5
+local FovTransparency = 0
+local FovFilled = false
+local FovOutline = true
+local FovRainbow = false
+local FovPulse = false
+local FovPulseSpeed = 5
+local FovColor = Color3.fromRGB(160, 120, 255)
+local FovOutlineColor = Color3.fromRGB(0, 0, 0)
+local FovAnchorMode = "Screen Center"
 
 -- HITBOX EXPANDER STATE
 local HitboxEnabled = false
 local HitboxTargetPart = "HumanoidRootPart"
-local HitboxSize = 10
-local HitboxRefreshTime = 5
+local HitboxSizeX = 10
+local HitboxSizeY = 10
+local HitboxSizeZ = 10
 local HitboxTransparency = 0.65
 local HitboxMaterialName = "ForceField"
 local HitboxColor = Color3.fromRGB(255, 70, 70)
 local HitboxRainbow = false
 local HitboxPartCache = {}
-local HitboxOriginalCache = {}
 
 -- TRIGGERBOT STATE
 local TriggerBotEnabled = false
@@ -65,11 +72,9 @@ local TriggerCheckKO = true
 local TriggerCheckTeam = false
 local TriggerRequireTool = true
 local TriggerMaxDistance = 250
-local TriggerBlacklistEnabled = false
 local TriggerBlacklistedTools = {}
 local TriggerLastShot = 0
 local TriggerPending = false
-
 -- BILLBOARD GRADIENT ESP CONFIG & STATE
 local DARK_GRAY = Color3.fromRGB(60, 60, 60)
 local WHITE_TRANSPARENCY = 0.8
@@ -112,7 +117,6 @@ local EspTextColor = Color3.fromRGB(255, 255, 255)
 local EspHighlightTarget = true
 local EspTargetColor = Color3.fromRGB(110, 255, 140)
 local BillboardEspPool = {}
-local lastEspGradientSig = ""
 
 -- LOCAL OWNER TAG STATE
 local OWNER_TAG_FONTS = {
@@ -138,7 +142,7 @@ local OwnerTagGradStart = Color3.fromRGB(255, 75, 175)
 local OwnerTagGradMid = Color3.fromRGB(255, 255, 255)
 local OwnerTagGradEnd = Color3.fromRGB(115, 215, 255)
 local OwnerTagGradientEnabled = true
-local OwnerTagGlowEnabled = false
+local OwnerTagGlowEnabled = true
 local OwnerTagGlowColor = Color3.fromRGB(190, 120, 255)
 local OwnerTagTextSize = 15
 local OwnerTagWidth = 175
@@ -150,27 +154,20 @@ local OwnerCharConn, OwnerHumConn
 
 -- MIC & PLAYER CONTROLS STATE
 local FlyActive = false
-local FlyMethod = "CFrame"
+local FlyMethod = "Velocity"
 local FlySpeedVal = 60
 local SpeedActive = false
-local SpeedMethod = "WalkSpeed Multiplier"
-local SpeedVal = 2
+local SpeedMethod = "CFrame"
+local SpeedVal = 16
 local BaseWalkSpeed = 16
+local FlyBodyVelocity, FlyBodyGyro
 local NoclipActive = false
 local NoclipCollideCache = {}
 local NoFogEnabled = false
 local SavedFogState = nil
-local NoVoidEnabled = false
-local SavedFallenPartsDestroyHeight = nil
-local AntiStompEnabled = false
-local AntiStompLoop = nil
-local RapidFireEnabled = false
-local RapidFireDelay = 0.01
-local RapidFireFiring = false
-local NoSpreadEnabled = false
-local NoSpreadAmount = 100
 local SpectatingTarget = nil
 local ViewUiBtn = nil
+
 -- SHARED HELPERS
 local function getRainbowColor(offset)
 	local hue = (os.clock() * 0.35 + (offset or 0)) % 1
@@ -187,34 +184,21 @@ local function loopTween(obj, duration, goal)
 	return tween
 end
 
-local function makeDraggable(guiObject, onClickCallback)
+local function makeDraggable(guiObject)
 	local dragging = false
-	local moved = false
-	local activeInput = nil
-	local dragStart = Vector2.zero
-	local startPos = guiObject.Position
-
-	guiObject.Active = true
-	guiObject.AutoButtonColor = false
+	local dragStart, startPos
 
 	guiObject.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			dragging = true
-			moved = false
-			activeInput = input
-			dragStart = Vector2.new(input.Position.X, input.Position.Y)
+			dragStart = input.Position
 			startPos = guiObject.Position
 		end
 	end)
 
-	UserInputService.InputChanged:Connect(function(input)
-		if not dragging or input ~= activeInput then return end
-		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-			local currentPos = Vector2.new(input.Position.X, input.Position.Y)
-			local delta = currentPos - dragStart
-			if delta.Magnitude > 6 then
-				moved = true
-			end
+	guiObject.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType.Touch) then
+			local delta = input.Position - dragStart
 			guiObject.Position = UDim2.new(
 				startPos.X.Scale,
 				startPos.X.Offset + delta.X,
@@ -225,27 +209,19 @@ local function makeDraggable(guiObject, onClickCallback)
 	end)
 
 	UserInputService.InputEnded:Connect(function(input)
-		if input == activeInput then
-			local wasDrag = moved
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			dragging = false
-			activeInput = nil
-			if not wasDrag and type(onClickCallback) == "function" then
-				onClickCallback()
-			end
 		end
 	end)
 end
 
-local function createFloatingButton(guiName, btnName, letter, yScale, onClick)
-	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 10)
-	if not playerGui then return nil, nil end
-
+local function createFloatingButton(guiName, btnName, letter, yScale)
 	local screenGui = Instance.new("ScreenGui")
 	screenGui.Name = guiName
 	screenGui.ResetOnSpawn = false
 	screenGui.IgnoreGuiInset = true
 	screenGui.Enabled = false
-	screenGui.Parent = playerGui
+	screenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
 
 	local button = Instance.new("TextButton")
 	button.Name = btnName
@@ -259,16 +235,34 @@ local function createFloatingButton(guiName, btnName, letter, yScale, onClick)
 	button.Font = Enum.Font.GothamBold
 	button.Active = true
 	button.Parent = screenGui
-	makeDraggable(button, onClick)
+	makeDraggable(button)
 
 	return screenGui, button
 end
 
-local FloatingGui, FloatingBtn
-local FlyFloatingGui, FlyFloatingBtn
-local SpeedFloatingGui, SpeedFloatingBtn
-local NoclipFloatingGui, NoclipFloatingBtn
-local TriggerFloatingGui, TriggerFloatingBtn
+local FloatingGui, FloatingBtn = createFloatingButton("CamlockFloatingGui", "CButton", "C", 0.35)
+local FlyFloatingGui, FlyFloatingBtn = createFloatingButton("FlyFloatingGui", "FButton", "F", 0.47)
+local SpeedFloatingGui, SpeedFloatingBtn = createFloatingButton("SpeedFloatingGui", "SButton", "S", 0.59)
+local NoclipFloatingGui, NoclipFloatingBtn = createFloatingButton("NoclipFloatingGui", "NButton", "N", 0.71)
+
+local FovCircleOutline = Drawing.new("Circle")
+FovCircleOutline.Visible = false
+FovCircleOutline.Color = FovOutlineColor
+FovCircleOutline.Thickness = FovThickness + 2
+FovCircleOutline.Filled = false
+
+local FovCircle = Drawing.new("Circle")
+FovCircle.Visible = false
+FovCircle.Radius = FovRadius
+FovCircle.NumSides = FovSides
+FovCircle.Filled = FovFilled
+FovCircle.Thickness = FovThickness
+FovCircle.Color = FovColor
+
+local function hideFovDrawing()
+	FovCircle.Visible = false
+	FovCircleOutline.Visible = false
+end
 
 local R6_FALLBACKS = {
 	Head = { "Head" },
@@ -331,11 +325,28 @@ local function isTeammate(player)
 	return false
 end
 
-local function getClosestTargetToCenter()
+local function getFovCenter(viewportSize)
+	if FovAnchorMode == "Floating C" and FloatingGui.Enabled then
+		local absPos = FloatingBtn.AbsolutePosition
+		local absSize = FloatingBtn.AbsoluteSize
+		return Vector2.new(absPos.X + absSize.X * 0.5, absPos.Y + absSize.Y * 0.5)
+	elseif FovAnchorMode == "Follow Target" and LockedTarget and isPlayerTargetable(LockedTarget) then
+		local part = resolveAimPart(LockedTarget.Character, AimPartName)
+		if part then
+			local screenPos, onScreen = Camera:WorldToViewportPoint(part.Position)
+			if onScreen and screenPos.Z > 0 then
+				return Vector2.new(screenPos.X, screenPos.Y)
+			end
+		end
+	end
+	return Vector2.new(viewportSize.X * 0.5, viewportSize.Y * 0.5)
+end
+
+local function getClosestTargetInFov()
 	Camera = Workspace.CurrentCamera
-	if not Camera then return nil end
 	local viewportSize = Camera.ViewportSize
-	local origin = Vector2.new(viewportSize.X * 0.5, viewportSize.Y * 0.5)
+	local origin = getFovCenter(viewportSize)
+	local maxRadius = FovEnabled and FovRadius or math.huge
 	local bestPlr, bestDist = nil, math.huge
 
 	for _, plr in ipairs(Players:GetPlayers()) do
@@ -345,7 +356,7 @@ local function getClosestTargetToCenter()
 				local screenPos, onScreen = Camera:WorldToViewportPoint(part.Position)
 				if onScreen and screenPos.Z > 0 then
 					local dist = (Vector2.new(screenPos.X, screenPos.Y) - origin).Magnitude
-					if dist < bestDist then
+					if dist <= maxRadius and dist < bestDist then
 						bestDist = dist
 						bestPlr = plr
 					end
@@ -358,34 +369,25 @@ end
 
 local function setCamlockState(state, forcedTarget)
 	CamlockActive = state
-	Camera = Workspace.CurrentCamera
 	if CamlockActive then
-		if Camera and SavedCameraType == nil then
-			SavedCameraType = Camera.CameraType
-			Camera.CameraType = Enum.CameraType.Custom
-		end
-		local candidate = forcedTarget or getClosestTargetToCenter()
+		local candidate = forcedTarget or getClosestTargetInFov()
 		if candidate and isPlayerTargetable(candidate) then
 			LockedTarget = candidate
-			if FloatingBtn then FloatingBtn.TextColor3 = Color3.fromRGB(110, 255, 140) end
+			FloatingBtn.TextColor3 = Color3.fromRGB(110, 255, 140)
 		else
 			CamlockActive = false
 			LockedTarget = nil
-			if Camera and SavedCameraType ~= nil then
-				Camera.CameraType = SavedCameraType
-				SavedCameraType = nil
-			end
-			if FloatingBtn then FloatingBtn.TextColor3 = Color3.fromRGB(255, 255, 255) end
+			FloatingBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 		end
 	else
 		LockedTarget = nil
-		if Camera and SavedCameraType ~= nil then
-			Camera.CameraType = SavedCameraType
-			SavedCameraType = nil
-		end
-		if FloatingBtn then FloatingBtn.TextColor3 = Color3.fromRGB(255, 255, 255) end
+		FloatingBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 	end
 end
+
+FloatingBtn.MouseButton1Click:Connect(function()
+	setCamlockState(not CamlockActive)
+end)
 -- HITBOX EXPANDER LOGIC
 local MATERIAL_MAP = {
 	ForceField = Enum.Material.ForceField,
@@ -403,156 +405,76 @@ local MATERIAL_MAP = {
 	Marble = Enum.Material.Marble,
 	Slate = Enum.Material.Slate,
 }
-local function removeHitboxProxy(entry)
-	if not entry then return end
-	if entry.Weld then
-		pcall(function() entry.Weld:Destroy() end)
-	end
-	if entry.Box then
-		pcall(function() entry.Box:Destroy() end)
-	end
+
+local function restoreHitboxPart(part, saved)
+	if not part or not part.Parent or not part:IsA("BasePart") then return end
+	pcall(function()
+		part.Size = saved.Size
+		part.Transparency = saved.Transparency
+		part.Material = saved.Material
+		part.Color = saved.Color
+	end)
 end
 
 local function restoreAllHitboxes()
-	for targetPart, entry in pairs(HitboxPartCache) do
-		removeHitboxProxy(entry)
-		HitboxPartCache[targetPart] = nil
+	for part, saved in pairs(HitboxPartCache) do
+		restoreHitboxPart(part, saved)
+		HitboxPartCache[part] = nil
 	end
-	for part, orig in pairs(HitboxOriginalCache) do
-		if part and part.Parent and part:IsA("BasePart") and orig then
-			pcall(function()
-				part.CanCollide = orig.CanCollide
-				part.Size = orig.Size
-			end)
-		end
-		HitboxOriginalCache[part] = nil
-	end
-end
-
-local function enforceHitboxNoCollide()
-	if not HitboxEnabled then return end
-	for targetPart, entry in pairs(HitboxPartCache) do
-		if entry and entry.Box and entry.Box.Parent then
-			if entry.Box.CanCollide then
-				entry.Box.CanCollide = false
-			end
-			if not entry.Box.Massless then
-				entry.Box.Massless = true
-			end
-		else
-			HitboxPartCache[targetPart] = nil
-		end
-	end
-end
-
-local function createHitboxProxy(targetPart)
-	local proxy = Instance.new("Part")
-	proxy.Name = "HitboxProxy"
-	proxy.Size = Vector3.new(HitboxSize, HitboxSize, HitboxSize)
-	proxy.CFrame = targetPart.CFrame
-	proxy.Transparency = HitboxTransparency
-	proxy.Material = MATERIAL_MAP[HitboxMaterialName] or Enum.Material.ForceField
-	proxy.Color = HitboxRainbow and getRainbowColor(0.2) or HitboxColor
-	proxy.CanCollide = false
-	proxy.CanTouch = true
-	proxy.CanQuery = true
-	proxy.Massless = true
-	proxy.Anchored = false
-	proxy.Parent = targetPart.Parent
-
-	local weld = Instance.new("WeldConstraint")
-	weld.Part0 = targetPart
-	weld.Part1 = proxy
-	weld.Parent = proxy
-
-	return {
-		Part = targetPart,
-		Box = proxy,
-		Weld = weld,
-	}
-end
-
-local function syncRootHitboxDirect(char)
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	local root = hum and hum.RootPart
-	if not root or not root:IsA("BasePart") then return end
-
-	if not HitboxOriginalCache[root] then
-		HitboxOriginalCache[root] = {
-			CanCollide = root.CanCollide,
-			Size = root.Size,
-		}
-	end
-
-	pcall(function()
-		root.CanCollide = false
-		root.Size = Vector3.new(HitboxSize, HitboxSize, HitboxSize)
-	end)
 end
 
 local function updateHitboxes()
 	if not HitboxEnabled then
-		if next(HitboxPartCache) ~= nil or next(HitboxOriginalCache) ~= nil then
+		if next(HitboxPartCache) ~= nil then
 			restoreAllHitboxes()
 		end
 		return
 	end
 
 	local activeParts = {}
-	local targetSize = Vector3.new(HitboxSize, HitboxSize, HitboxSize)
+	local targetSize = Vector3.new(HitboxSizeX, HitboxSizeY, HitboxSizeZ)
 	local targetMat = MATERIAL_MAP[HitboxMaterialName] or Enum.Material.ForceField
 	local targetColor = HitboxRainbow and getRainbowColor(0.2) or HitboxColor
 
 	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr.UserId ~= LocalPlayer.UserId and plr.Character and isAlive(plr.Character) then
-			syncRootHitboxDirect(plr.Character)
-
+		if plr ~= LocalPlayer and isAlive(plr.Character) then
 			local part = resolveAimPart(plr.Character, HitboxTargetPart)
 			if part and part:IsA("BasePart") then
 				activeParts[part] = true
-				local entry = HitboxPartCache[part]
-				if not entry or not entry.Box or not entry.Box.Parent or not entry.Weld or not entry.Weld.Parent then
-					if entry then removeHitboxProxy(entry) end
-					entry = createHitboxProxy(part)
-					HitboxPartCache[part] = entry
+				if not HitboxPartCache[part] then
+					HitboxPartCache[part] = {
+						Size = part.Size,
+						Transparency = part.Transparency,
+						Material = part.Material,
+						Color = part.Color,
+					}
 				end
-
 				pcall(function()
-					entry.Box.Size = targetSize
-					entry.Box.Transparency = HitboxTransparency
-					entry.Box.Material = targetMat
-					entry.Box.Color = targetColor
-					entry.Box.CanCollide = false
-					entry.Box.Massless = true
+					part.Size = targetSize
+					part.Transparency = HitboxTransparency
+					part.Material = targetMat
+					part.Color = targetColor
 				end)
 			end
 		end
 	end
 
-	for part, entry in pairs(HitboxPartCache) do
-		if not activeParts[part] or not part.Parent then
-			removeHitboxProxy(entry)
+	for part, saved in pairs(HitboxPartCache) do
+		if not activeParts[part] then
+			restoreHitboxPart(part, saved)
 			HitboxPartCache[part] = nil
 		end
 	end
 end
 
 -- TRIGGERBOT LOGIC
-local function normalizeToolName(name)
-	if type(name) ~= "string" then return "" end
-	local cleaned = name:match("^%s*(.-)%s*$") or ""
-	cleaned = cleaned:gsub("^%[", ""):gsub("%]$", "")
-	cleaned = cleaned:gsub("%s+", " "):lower()
-	return cleaned
-end
-
 local function rebuildBlacklistFromText(raw)
 	local newList = {}
 	if type(raw) == "string" then
 		for entry in string.gmatch(raw, "[^,]+") do
-			local norm = normalizeToolName(entry)
-			if norm ~= "" then
-				newList[norm] = true
+			local trimmed = entry:match("^%s*(.-)%s*$")
+			if trimmed and trimmed ~= "" then
+				newList[trimmed:lower()] = true
 			end
 		end
 	end
@@ -560,25 +482,8 @@ local function rebuildBlacklistFromText(raw)
 end
 
 local function isToolBlacklisted(tool)
-	if not TriggerBlacklistEnabled or not tool then return false end
-	local normEquipped = normalizeToolName(tool.Name)
-	if normEquipped == "" then return false end
-	if TriggerBlacklistedTools[normEquipped] then
-		return true
-	end
-	for entry in pairs(TriggerBlacklistedTools) do
-		if string.find(normEquipped, entry, 1, true) then
-			return true
-		end
-	end
-	return false
-end
-
-local function setTriggerBotArmed(state)
-	TriggerBotActive = state
-	if TriggerFloatingBtn then
-		TriggerFloatingBtn.TextColor3 = state and Color3.fromRGB(110, 255, 140) or Color3.fromRGB(255, 255, 255)
-	end
+	if not tool then return false end
+	return TriggerBlacklistedTools[tool.Name:lower()] == true
 end
 
 local function isTriggerBotArmed()
@@ -623,7 +528,7 @@ local function isValidTriggerTarget(hitPart)
 end
 
 local function getTriggerTargetPart()
-	local mouseTarget = Mouse and Mouse.Target
+	local mouseTarget = Mouse.Target
 	if mouseTarget and isValidTriggerTarget(mouseTarget) then
 		return mouseTarget
 	end
@@ -668,6 +573,7 @@ local function activateEquippedTool(tool)
 		end
 	end)
 end
+
 -- BILLBOARD ESP LOGIC
 local function getEquippedToolName(character)
 	if not character then return "None" end
@@ -771,6 +677,7 @@ local function attachCharacterEsp(player, data, char)
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	stroke.LineJoinMode = Enum.LineJoinMode.Miter
 	stroke.Parent = box
+
 	local sg = Instance.new("UIGradient")
 	sg.Color = ColorSequence.new(EspBoxColor, EspBoxGradientEnd)
 	sg.Rotation = 90
@@ -932,17 +839,6 @@ local function updateBillboardEsp()
 		end
 	end
 
-	local sig = table.concat({
-		tostring(EspNameGradientEnabled),
-		tostring(EspNameStartColor),
-		tostring(EspNameMidColor),
-		tostring(EspNameEndColor),
-		tostring(EspHpFullColor),
-		tostring(EspHpMidColor),
-		tostring(EspHpLowColor),
-	}, "|")
-	local gradientsChanged = (lastEspGradientSig ~= sig)
-
 	local rainbowAccent = EspRainbow and getRainbowColor(0.15) or nil
 
 	for plr, data in pairs(BillboardEspPool) do
@@ -959,8 +855,6 @@ local function updateBillboardEsp()
 			data.NameGui.Enabled = show and EspShowName
 			data.NameGui.StudsOffset = Vector3.new(0, EspNameOffsetY, 0)
 		end
-
-		if gradientsChanged then rebuildEspGradients(data) end
 
 		if show and data.BoxGui then
 			local isLocked = (CamlockActive and LockedTarget == plr)
@@ -995,6 +889,8 @@ local function updateBillboardEsp()
 				data.FillGradient.Transparency = NumberSequence.new(1)
 			end
 
+			rebuildEspGradients(data)
+
 			if data.NameLabel then
 				data.NameLabel.Text = formatEspPlayerName(plr)
 				data.NameLabel.TextScaled = false
@@ -1017,10 +913,6 @@ local function updateBillboardEsp()
 				data.ToolLabel.TextSize = math.max(8, EspTextSize - 1)
 			end
 		end
-	end
-
-	if gradientsChanged then
-		lastEspGradientSig = sig
 	end
 end
 -- LOCAL OWNER TAG LOGIC
@@ -1113,6 +1005,7 @@ local function attachOwnerTag(char)
 	gui.StudsOffset = Vector3.new(0, OwnerTagOffsetY, 0)
 	gui.Enabled = false
 	gui.Parent = hrp
+
 	local label = Instance.new("TextLabel")
 	label.Size = UDim2.fromScale(1, 1)
 	label.BackgroundTransparency = 1
@@ -1148,64 +1041,52 @@ local function attachOwnerTag(char)
 end
 
 OwnerCharConn = LocalPlayer.CharacterAdded:Connect(function(char)
-	local hum = char:WaitForChild("Humanoid", 10)
-	if hum and hum.WalkSpeed > 0 and not SpeedActive then
-		BaseWalkSpeed = hum.WalkSpeed
-	end
 	task.spawn(attachOwnerTag, char)
 end)
 if LocalPlayer.Character then
-	local hum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-	if hum and hum.WalkSpeed > 0 and not SpeedActive then
-		BaseWalkSpeed = hum.WalkSpeed
-	end
 	task.spawn(attachOwnerTag, LocalPlayer.Character)
 end
 
 -- MIC & PLAYER CONTROLS LOGIC
+local function clearFlyInstances()
+	if FlyBodyVelocity then pcall(function() FlyBodyVelocity:Destroy() end) FlyBodyVelocity = nil end
+	if FlyBodyGyro then pcall(function() FlyBodyGyro:Destroy() end) FlyBodyGyro = nil end
+end
+
 local function setFlyState(state)
 	FlyActive = state
 	if FlyActive then
-		if FlyFloatingBtn then FlyFloatingBtn.TextColor3 = Color3.fromRGB(110, 255, 140) end
+		FlyFloatingBtn.TextColor3 = Color3.fromRGB(110, 255, 140)
 	else
-		if FlyFloatingBtn then FlyFloatingBtn.TextColor3 = Color3.fromRGB(255, 255, 255) end
+		FlyFloatingBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		clearFlyInstances()
 		local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
 		if hum then hum.PlatformStand = false end
 	end
 end
 
+FlyFloatingBtn.MouseButton1Click:Connect(function() setFlyState(not FlyActive) end)
+
 local function setSpeedState(state)
 	SpeedActive = state
 	if SpeedActive then
-		if SpeedFloatingBtn then SpeedFloatingBtn.TextColor3 = Color3.fromRGB(110, 255, 140) end
+		SpeedFloatingBtn.TextColor3 = Color3.fromRGB(110, 255, 140)
 	else
-		if SpeedFloatingBtn then SpeedFloatingBtn.TextColor3 = Color3.fromRGB(255, 255, 255) end
+		SpeedFloatingBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 		local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
 		if hum then hum.WalkSpeed = BaseWalkSpeed end
 	end
 end
 
-local DEFAULT_COLLIDE_BY_NAME = {
+SpeedFloatingBtn.MouseButton1Click:Connect(function() setSpeedState(not SpeedActive) end)
+
+local DEFAULT_R6_COLLIDE = {
 	Head = true,
 	Torso = true,
-	UpperTorso = true,
-	LowerTorso = true,
 	["Left Arm"] = false,
 	["Right Arm"] = false,
 	["Left Leg"] = false,
 	["Right Leg"] = false,
-	LeftUpperArm = false,
-	LeftLowerArm = false,
-	LeftHand = false,
-	RightUpperArm = false,
-	RightLowerArm = false,
-	RightHand = false,
-	LeftUpperLeg = false,
-	LeftLowerLeg = false,
-	LeftFoot = false,
-	RightUpperLeg = false,
-	RightLowerLeg = false,
-	RightFoot = false,
 	HumanoidRootPart = false,
 }
 
@@ -1213,9 +1094,10 @@ local function restoreNoclipCollisions()
 	for part, wasCollide in pairs(NoclipCollideCache) do
 		if part and part.Parent and part:IsA("BasePart") then
 			pcall(function()
-				if DEFAULT_COLLIDE_BY_NAME[part.Name] ~= nil then
-					part.CanCollide = DEFAULT_COLLIDE_BY_NAME[part.Name]
-				elseif type(wasCollide) == "boolean" then
+				local fallback = DEFAULT_R6_COLLIDE[part.Name]
+				if fallback ~= nil then
+					part.CanCollide = fallback
+				elseif wasCollide ~= nil then
 					part.CanCollide = wasCollide
 				end
 			end)
@@ -1227,12 +1109,14 @@ end
 local function setNoclipState(state)
 	NoclipActive = state
 	if NoclipActive then
-		if NoclipFloatingBtn then NoclipFloatingBtn.TextColor3 = Color3.fromRGB(110, 255, 140) end
+		NoclipFloatingBtn.TextColor3 = Color3.fromRGB(110, 255, 140)
 	else
-		if NoclipFloatingBtn then NoclipFloatingBtn.TextColor3 = Color3.fromRGB(255, 255, 255) end
+		NoclipFloatingBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 		restoreNoclipCollisions()
 	end
 end
+
+NoclipFloatingBtn.MouseButton1Click:Connect(function() setNoclipState(not NoclipActive) end)
 
 local function stepNoclip()
 	if not NoclipActive then
@@ -1243,31 +1127,11 @@ local function stepNoclip()
 	if not char then return end
 	for _, desc in ipairs(char:GetDescendants()) do
 		if desc:IsA("BasePart") then
-			if NoclipCollideCache[desc] == nil then
-				NoclipCollideCache[desc] = desc.CanCollide
-			end
-			if desc.CanCollide then
-				desc.CanCollide = false
-			end
+			if NoclipCollideCache[desc] == nil then NoclipCollideCache[desc] = desc.CanCollide end
+			if desc.CanCollide then desc.CanCollide = false end
 		end
 	end
 end
-
-FloatingGui, FloatingBtn = createFloatingButton("CamlockFloatingGui", "CButton", "C", 0.35, function()
-	setCamlockState(not CamlockActive)
-end)
-FlyFloatingGui, FlyFloatingBtn = createFloatingButton("FlyFloatingGui", "FButton", "F", 0.47, function()
-	setFlyState(not FlyActive)
-end)
-SpeedFloatingGui, SpeedFloatingBtn = createFloatingButton("SpeedFloatingGui", "SButton", "S", 0.59, function()
-	setSpeedState(not SpeedActive)
-end)
-NoclipFloatingGui, NoclipFloatingBtn = createFloatingButton("NoclipFloatingGui", "NButton", "N", 0.71, function()
-	setNoclipState(not NoclipActive)
-end)
-TriggerFloatingGui, TriggerFloatingBtn = createFloatingButton("TriggerFloatingGui", "TButton", "T", 0.83, function()
-	setTriggerBotArmed(not TriggerBotActive)
-end)
 
 local function captureFogState()
 	if SavedFogState then return end
@@ -1309,105 +1173,6 @@ local function applyNoFogState(enabled)
 	end
 end
 
-local function applyNoVoidState(enabled)
-	NoVoidEnabled = enabled
-	if enabled then
-		if SavedFallenPartsDestroyHeight == nil then
-			SavedFallenPartsDestroyHeight = Workspace.FallenPartsDestroyHeight
-		end
-		pcall(function()
-			Workspace.FallenPartsDestroyHeight = 0 / 0
-		end)
-	elseif SavedFallenPartsDestroyHeight ~= nil then
-		local prevHeight = SavedFallenPartsDestroyHeight
-		SavedFallenPartsDestroyHeight = nil
-		pcall(function()
-			Workspace.FallenPartsDestroyHeight = prevHeight
-		end)
-	end
-end
-
-local function setAntiStompState(enabled)
-	AntiStompEnabled = enabled
-	if AntiStompLoop then
-		AntiStompLoop:Disconnect()
-		AntiStompLoop = nil
-	end
-	if enabled then
-		AntiStompLoop = RunService.Heartbeat:Connect(function()
-			local c = LocalPlayer.Character
-			if c then
-				local be = c:FindFirstChild("BodyEffects")
-				if be then
-					local KO = be:FindFirstChild("K.O") or be:FindFirstChild("KO")
-					if KO and KO.Value == true then
-						local hum = c:FindFirstChildOfClass("Humanoid")
-						if hum and hum.Health > 0 then
-							hum.Health = 0
-						end
-					end
-				end
-			end
-		end)
-	end
-end
-
-local function getEquippedGunTool()
-	local char = LocalPlayer.Character
-	if not char then return nil end
-	for _, tool in ipairs(char:GetChildren()) do
-		if tool:IsA("Tool") and tool:FindFirstChild("Ammo") then
-			return tool
-		end
-	end
-	return nil
-end
-
-local function startRapidFireLoop()
-	if RapidFireFiring or not RapidFireEnabled then return end
-	local gun = getEquippedGunTool()
-	if not gun then return end
-	RapidFireFiring = true
-	task.spawn(function()
-		while RapidFireEnabled and RapidFireFiring do
-			local activeGun = getEquippedGunTool()
-			if not activeGun then break end
-			pcall(function() activeGun:Activate() end)
-			task.wait(math.max(0.005, RapidFireDelay))
-		end
-		RapidFireFiring = false
-	end)
-end
-
-local function stopRapidFireLoop()
-	RapidFireFiring = false
-end
-
-local function isFireInputType(inputType)
-	return inputType == Enum.UserInputType.MouseButton1 or inputType == Enum.UserInputType.Touch
-end
-
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
-	if gameProcessed then return end
-	if isFireInputType(input.UserInputType) then
-		if RapidFireEnabled then
-			startRapidFireLoop()
-		end
-		if TriggerBotEnabled and TriggerMode == "Hold" then
-			setTriggerBotArmed(true)
-		end
-	end
-end)
-
-UserInputService.InputEnded:Connect(function(input)
-	if isFireInputType(input.UserInputType) then
-		stopRapidFireLoop()
-		if TriggerBotEnabled and TriggerMode == "Hold" then
-			setTriggerBotArmed(false)
-		end
-	end
-end)
-
 local function getMoveDirection(hum)
 	if not hum then return Vector3.zero end
 	local dir = hum.MoveDirection
@@ -1420,6 +1185,7 @@ local function stepFly(dt)
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	if not (char and hum and hum.Health > 0 and root) or not FlyActive then
+		clearFlyInstances()
 		return
 	end
 
@@ -1445,9 +1211,29 @@ local function stepFly(dt)
 		if flightVec.Magnitude > 0.001 then flightVec = flightVec.Unit end
 	end
 
-	root.AssemblyLinearVelocity = Vector3.zero
-	if flightVec.Magnitude > 0.001 then
-		root.CFrame = root.CFrame + (flightVec * FlySpeedVal * dt)
+	if FlyMethod == "Velocity" then
+		if not FlyBodyVelocity or FlyBodyVelocity.Parent ~= root then
+			clearFlyInstances()
+			FlyBodyVelocity = Instance.new("BodyVelocity")
+			FlyBodyVelocity.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+			FlyBodyVelocity.P = 1250
+			FlyBodyVelocity.Parent = root
+
+			FlyBodyGyro = Instance.new("BodyGyro")
+			FlyBodyGyro.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
+			FlyBodyGyro.P = 3000
+			FlyBodyGyro.Parent = root
+		end
+		FlyBodyVelocity.Velocity = flightVec * FlySpeedVal
+		if cam then
+			FlyBodyGyro.CFrame = CFrame.lookAt(root.Position, root.Position + cam.CFrame.LookVector)
+		end
+	else
+		clearFlyInstances()
+		root.AssemblyLinearVelocity = Vector3.zero
+		if flightVec.Magnitude > 0.001 then
+			root.CFrame = root.CFrame + (flightVec * FlySpeedVal * dt)
+		end
 	end
 end
 
@@ -1458,12 +1244,12 @@ local function stepSpeed(dt)
 	if not (char and hum and hum.Health > 0 and root) then return end
 
 	if not SpeedActive then
+		if hum.WalkSpeed ~= BaseWalkSpeed then hum.WalkSpeed = BaseWalkSpeed end
 		return
 	end
 
 	if SpeedMethod == "WalkSpeed Multiplier" then
-		local multiplier = math.max(0, SpeedVal)
-		hum.WalkSpeed = math.clamp(BaseWalkSpeed * multiplier, 0, 500)
+		hum.WalkSpeed = math.clamp(BaseWalkSpeed * (SpeedVal / 16), 0, 500)
 	else
 		if hum.WalkSpeed ~= BaseWalkSpeed then hum.WalkSpeed = BaseWalkSpeed end
 		local moveDir = getMoveDirection(hum)
@@ -1489,11 +1275,11 @@ local function refreshViewButtonText()
 		end
 	end)
 end
+
 local function setSpectateTarget(player)
-	Camera = Workspace.CurrentCamera
 	if player and player.Character then
 		local hum = player.Character:FindFirstChildOfClass("Humanoid")
-		if hum and Camera then
+		if hum then
 			SpectatingTarget = player
 			Camera.CameraSubject = hum
 			refreshViewButtonText()
@@ -1502,7 +1288,7 @@ local function setSpectateTarget(player)
 	end
 	SpectatingTarget = nil
 	local myHum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-	if myHum and Camera then Camera.CameraSubject = myHum end
+	if myHum then Camera.CameraSubject = myHum end
 	refreshViewButtonText()
 end
 
@@ -1514,7 +1300,7 @@ local function teleportToPlayer(player)
 	end
 end
 -- UI GROUPS & CONTROLS
-local CombatBox = Tabs.Combat:AddLeftGroupbox("Camlock")
+local CombatBox = Tabs.Combat:AddLeftGroupbox("Camlock & FOV")
 local HitboxBox = Tabs.Combat:AddRightGroupbox("Hitbox Expander")
 local TriggerBox = Tabs.Combat:AddRightGroupbox("Triggerbot")
 
@@ -1522,7 +1308,7 @@ CombatBox:AddToggle("FloatingButtonToggle", {
 	Text = "Show Floating 'C' Button",
 	Default = false,
 	Callback = function(v)
-		if FloatingGui then FloatingGui.Enabled = v end
+		FloatingGui.Enabled = v
 		if not v then setCamlockState(false) end
 	end,
 })
@@ -1552,39 +1338,107 @@ CombatBox:AddInput("PredictionInput", {
 	Text = "Prediction (0 - 0.20)",
 	Placeholder = "0 to 0.20",
 	Callback = function(v)
-		local cleaned = tostring(v or ""):gsub("%s+", "")
-		local num = tonumber(cleaned)
+		local num = tonumber(v)
 		if num then PredictionVal = math.clamp(num, 0, 0.20) end
 	end,
 })
 
-CombatBox:AddSlider("SmoothnessSlider", {
-	Text = "Smoothness (1 = Instant Snap)",
-	Default = 1,
-	Min = 0.01,
-	Max = 1,
-	Rounding = 2,
+CombatBox:AddInput("SmoothnessInput", {
+	Default = "0.5",
+	Numeric = false,
+	Finished = true,
+	Text = "Smoothness (0 = Smooth, 1 = Snap)",
+	Placeholder = "0 to 1",
 	Callback = function(v)
 		local num = tonumber(v)
-		if num then
-			SmoothnessVal = num >= 0.99 and 1 or math.clamp(num, 0.01, 1)
-		end
+		if num then SmoothnessVal = math.clamp(num, 0, 1) end
 	end,
 })
 
-CombatBox:AddInput("SmoothnessInput", {
-	Default = "1",
-	Numeric = false,
-	Finished = false,
-	Text = "Smoothness Exact (0.01 - 1)",
-	Placeholder = "0.01 to 1",
-	Callback = function(v)
-		local cleaned = tostring(v or ""):gsub("%s+", "")
-		local num = tonumber(cleaned)
-		if num then
-			SmoothnessVal = num >= 0.99 and 1 or math.clamp(num, 0.01, 1)
-		end
-	end,
+CombatBox:AddLabel("Camlock FOV Customizer", true)
+
+CombatBox:AddToggle("FovEnabledToggle", {
+	Text = "Enable Camlock FOV",
+	Default = false,
+	Callback = function(v) FovEnabled = v end,
+}):AddColorPicker("FovColorPicker", {
+	Default = FovColor,
+	Title = "FOV Color",
+	Callback = function(c) FovColor = c end,
+})
+
+CombatBox:AddToggle("FovFilledToggle", {
+	Text = "Filled FOV",
+	Default = false,
+	Callback = function(v) FovFilled = v end,
+})
+
+CombatBox:AddToggle("FovOutlineToggle", {
+	Text = "FOV Outline",
+	Default = true,
+	Callback = function(v) FovOutline = v end,
+}):AddColorPicker("FovOutlinePicker", {
+	Default = FovOutlineColor,
+	Title = "FOV Outline Color",
+	Callback = function(c) FovOutlineColor = c end,
+})
+
+CombatBox:AddToggle("FovRainbowToggle", {
+	Text = "Rainbow FOV",
+	Default = false,
+	Callback = function(v) FovRainbow = v end,
+})
+
+CombatBox:AddToggle("FovPulseToggle", {
+	Text = "Pulse FOV Radius",
+	Default = false,
+	Callback = function(v) FovPulse = v end,
+})
+
+CombatBox:AddDropdown("FovAnchorDropdown", {
+	Values = { "Screen Center", "Floating C", "Follow Target" },
+	Default = 1,
+	Multi = false,
+	Text = "FOV Anchor",
+	Callback = function(v) FovAnchorMode = v end,
+})
+
+CombatBox:AddSlider("FovRadiusSlider", {
+	Text = "FOV Radius",
+	Default = 120,
+	Min = 15,
+	Max = 600,
+	Rounding = 0,
+	Suffix = "px",
+	Callback = function(v) FovRadius = v end,
+})
+
+CombatBox:AddSlider("FovSidesSlider", {
+	Text = "FOV Sides (3=Tri, 48=Circle)",
+	Default = 48,
+	Min = 3,
+	Max = 64,
+	Rounding = 0,
+	Callback = function(v) FovSides = v end,
+})
+
+CombatBox:AddSlider("FovThicknessSlider", {
+	Text = "FOV Thickness",
+	Default = 1.5,
+	Min = 0.5,
+	Max = 8,
+	Rounding = 1,
+	Suffix = "px",
+	Callback = function(v) FovThickness = v end,
+})
+
+CombatBox:AddSlider("FovTransparencySlider", {
+	Text = "FOV Transparency",
+	Default = 0,
+	Min = 0,
+	Max = 1,
+	Rounding = 2,
+	Callback = function(v) FovTransparency = v end,
 })
 
 HitboxBox:AddToggle("HitboxEnabledToggle", {
@@ -1592,16 +1446,18 @@ HitboxBox:AddToggle("HitboxEnabledToggle", {
 	Default = false,
 	Callback = function(v)
 		HitboxEnabled = v
-		if v then
-			updateHitboxes()
-		else
-			restoreAllHitboxes()
-		end
+		if not v then restoreAllHitboxes() end
 	end,
 }):AddColorPicker("HitboxColorPicker", {
 	Default = HitboxColor,
 	Title = "Hitbox Color",
 	Callback = function(c) HitboxColor = c end,
+})
+
+HitboxBox:AddToggle("HitboxRainbowToggle", {
+	Text = "Rainbow Hitbox",
+	Default = false,
+	Callback = function(v) HitboxRainbow = v end,
 })
 
 HitboxBox:AddLabel("Expanded Part: HumanoidRootPart", true)
@@ -1617,23 +1473,31 @@ HitboxBox:AddDropdown("HitboxMaterialDropdown", {
 	Callback = function(v) HitboxMaterialName = v end,
 })
 
-HitboxBox:AddSlider("HitboxSizeSlider", {
-	Text = "Hitbox Size",
+HitboxBox:AddSlider("HitboxSizeXSlider", {
+	Text = "Width (X)",
 	Default = 10,
 	Min = 1,
 	Max = 40,
 	Rounding = 1,
-	Callback = function(v) HitboxSize = v end,
+	Callback = function(v) HitboxSizeX = v end,
 })
 
-HitboxBox:AddSlider("HitboxRefreshSlider", {
-	Text = "Hitbox Refresh Time",
-	Default = 5,
-	Min = 0.5,
-	Max = 15,
+HitboxBox:AddSlider("HitboxSizeYSlider", {
+	Text = "Height (Y)",
+	Default = 10,
+	Min = 1,
+	Max = 40,
 	Rounding = 1,
-	Suffix = "s",
-	Callback = function(v) HitboxRefreshTime = v end,
+	Callback = function(v) HitboxSizeY = v end,
+})
+
+HitboxBox:AddSlider("HitboxSizeZSlider", {
+	Text = "Depth (Z)",
+	Default = 10,
+	Min = 1,
+	Max = 40,
+	Rounding = 1,
+	Callback = function(v) HitboxSizeZ = v end,
 })
 
 HitboxBox:AddSlider("HitboxTransparencySlider", {
@@ -1651,20 +1515,11 @@ TriggerBox:AddToggle("TriggerBotEnabledToggle", {
 	Callback = function(v)
 		TriggerBotEnabled = v
 		if not v then
-			setTriggerBotArmed(false)
+			TriggerBotActive = false
 			TriggerPending = false
 		elseif TriggerMode == "Always" then
-			setTriggerBotArmed(true)
+			TriggerBotActive = true
 		end
-	end,
-})
-
-TriggerBox:AddToggle("TriggerFloatingToggle", {
-	Text = "Show Floating 'T' Button",
-	Default = false,
-	Callback = function(v)
-		if TriggerFloatingGui then TriggerFloatingGui.Enabled = v end
-		if not v and TriggerMode == "Toggle" then setTriggerBotArmed(false) end
 	end,
 })
 
@@ -1675,7 +1530,7 @@ TriggerBox:AddDropdown("TriggerModeDropdown", {
 	Text = "Trigger Activation Mode",
 	Callback = function(v)
 		TriggerMode = v
-		setTriggerBotArmed(v == "Always")
+		TriggerBotActive = (v == "Always")
 	end,
 })
 
@@ -1709,30 +1564,35 @@ TriggerBox:AddSlider("TriggerDistanceSlider", {
 	Callback = function(v) TriggerMaxDistance = v end,
 })
 
-TriggerBox:AddToggle("TriggerBlacklistToggle", {
-	Text = "Blacklist Tools",
+TriggerBox:AddToggle("TriggerCheckKOToggle", {
+	Text = "Skip K.O / KO Targets",
+	Default = true,
+	Callback = function(v) TriggerCheckKO = v end,
+})
+
+TriggerBox:AddToggle("TriggerCheckTeamToggle", {
+	Text = "Team Check (Skip Teammates)",
 	Default = false,
-	Callback = function(v)
-		TriggerBlacklistEnabled = v
-	end,
+	Callback = function(v) TriggerCheckTeam = v end,
+})
+
+TriggerBox:AddToggle("TriggerRequireToolToggle", {
+	Text = "Require Equipped Tool",
+	Default = true,
+	Callback = function(v) TriggerRequireTool = v end,
 })
 
 TriggerBox:AddInput("TriggerBlacklistInput", {
 	Default = "",
 	Numeric = false,
-	Finished = false,
+	Finished = true,
 	Text = "Blacklist Tools (Comma Separated)",
 	Placeholder = "e.g. [Knife], Flashlight, Medkit",
-	Callback = function(v)
-		rebuildBlacklistFromText(v)
-	end,
+	Callback = function(v) rebuildBlacklistFromText(v) end,
 })
-
--- ORGANIZED ESP CONTROLS IN 1 GROUPBOX ("ESP")
+-- ALL ESP CONTROLS KEPT IN 1 GROUPBOX ("ESP")
 local EspBox = Tabs.Visuals:AddLeftGroupbox("ESP")
 local OwnerTagBox = Tabs.Visuals:AddRightGroupbox("Owner Tag")
-
-EspBox:AddLabel("General & Target", true)
 
 EspBox:AddToggle("EspMasterToggle", {
 	Text = "Enable ESP",
@@ -1903,6 +1763,7 @@ EspBox:AddLabel("HP Low Color"):AddColorPicker("EspHpLowPicker", {
 	Title = "HP Low Color",
 	Callback = function(c) EspHpLowColor = c end,
 })
+
 -- OWNER TAG CONTROLS
 OwnerTagBox:AddToggle("OwnerTagEnabledToggle", {
 	Text = "Show My [owner] Tag",
@@ -1911,9 +1772,7 @@ OwnerTagBox:AddToggle("OwnerTagEnabledToggle", {
 		OwnerTagEnabled = v
 		syncOwnerTagVisuals()
 	end,
-})
-
-OwnerTagBox:AddLabel("Solid Tag Color"):AddColorPicker("OwnerTagSolidColorPicker", {
+}):AddColorPicker("OwnerTagSolidColorPicker", {
 	Default = OwnerTagTextColor,
 	Title = "Solid Tag Color",
 	Callback = function(c)
@@ -1951,6 +1810,7 @@ OwnerTagBox:AddToggle("OwnerTagShowDistanceToggle", {
 		syncOwnerTagVisuals()
 	end,
 })
+
 OwnerTagBox:AddDropdown("OwnerTagFontDropdown", {
 	Values = {
 		"GothamBlack", "GothamBold", "GothamSemibold", "SourceSansBold",
@@ -1998,6 +1858,22 @@ OwnerTagBox:AddLabel("Gradient End"):AddColorPicker("OwnerTagGradEndPicker", {
 	Title = "Owner Tag Gradient End",
 	Callback = function(c)
 		OwnerTagGradEnd = c
+		syncOwnerTagVisuals()
+	end,
+})
+
+OwnerTagBox:AddToggle("OwnerTagGlowToggle", {
+	Text = "Outline Glow",
+	Default = OwnerTagGlowEnabled,
+	Callback = function(v)
+		OwnerTagGlowEnabled = v
+		syncOwnerTagVisuals()
+	end,
+}):AddColorPicker("OwnerTagGlowColorPicker", {
+	Default = OwnerTagGlowColor,
+	Title = "Owner Tag Glow Color",
+	Callback = function(c)
+		OwnerTagGlowColor = c
 		syncOwnerTagVisuals()
 	end,
 })
@@ -2074,18 +1950,19 @@ FlyBox:AddToggle("FlyFloatingToggle", {
 	Text = "Show Floating 'F' Button",
 	Default = false,
 	Callback = function(v)
-		if FlyFloatingGui then FlyFloatingGui.Enabled = v end
+		FlyFloatingGui.Enabled = v
 		if not v then setFlyState(false) end
 	end,
 })
 
 FlyBox:AddDropdown("FlyMethodDropdown", {
-	Values = { "CFrame" },
+	Values = { "Velocity", "CFrame" },
 	Default = 1,
 	Multi = false,
 	Text = "Fly Method",
 	Callback = function(v)
 		FlyMethod = v
+		if v == "CFrame" then clearFlyInstances() end
 	end,
 })
 
@@ -2102,7 +1979,7 @@ FlyBox:AddToggle("NoclipFloatingToggle", {
 	Text = "Show Floating 'N' Button (Noclip)",
 	Default = false,
 	Callback = function(v)
-		if NoclipFloatingGui then NoclipFloatingGui.Enabled = v end
+		NoclipFloatingGui.Enabled = v
 		if not v then setNoclipState(false) end
 	end,
 })
@@ -2119,13 +1996,13 @@ SpeedBox:AddToggle("SpeedFloatingToggle", {
 	Text = "Show Floating 'S' Button",
 	Default = false,
 	Callback = function(v)
-		if SpeedFloatingGui then SpeedFloatingGui.Enabled = v end
+		SpeedFloatingGui.Enabled = v
 		if not v then setSpeedState(false) end
 	end,
 })
 
 SpeedBox:AddDropdown("SpeedMethodDropdown", {
-	Values = { "WalkSpeed Multiplier", "CFrame" },
+	Values = { "CFrame", "WalkSpeed Multiplier" },
 	Default = 1,
 	Multi = false,
 	Text = "Speed Method",
@@ -2133,11 +2010,11 @@ SpeedBox:AddDropdown("SpeedMethodDropdown", {
 })
 
 SpeedBox:AddSlider("SpeedValueSlider", {
-	Text = "Speed / Multiplier",
-	Default = 2,
+	Text = "Speed",
+	Default = 16,
 	Min = 0,
 	Max = 500,
-	Rounding = 1,
+	Rounding = 0,
 	Callback = function(v) SpeedVal = v end,
 })
 
@@ -2167,15 +2044,12 @@ SetBox:AddToggle("LockDrag", {
 	Default = false,
 	Callback = function(locked) Library.CanDrag = not locked end,
 })
-
-if SetBox.AddKeyPicker then
-	SetBox:AddKeyPicker("MenuToggleKey", {
-		Default = "RightShift",
-		NoUI = true,
-		Text = "Menu Toggle",
-	})
-	Library.ToggleKeybind = Options.MenuToggleKey
-end
+SetBox:AddLabel("Toggle Keybind"):AddKeyPicker("MenuToggleKey", {
+	Default = "RightShift",
+	NoUI = true,
+	Text = "Menu Toggle",
+})
+Library.ToggleKeybind = Options.MenuToggleKey
 
 SetBox:AddButton({
 	Text = "Unload UI",
@@ -2198,9 +2072,7 @@ local PlrDropdown = PlayerBox:AddDropdown("TargetPlayer", {
 
 local function syncPlayerList(preferredName)
 	local updated = getPlayerNames(false)
-	if PlrDropdown and PlrDropdown.SetValues then
-		PlrDropdown:SetValues(updated)
-	end
+	PlrDropdown:SetValues(updated)
 	local chosen = nil
 	if preferredName and table.find(updated, preferredName) then
 		chosen = preferredName
@@ -2209,9 +2081,9 @@ local function syncPlayerList(preferredName)
 	elseif #updated > 0 then
 		chosen = updated[1]
 	end
-	if chosen and PlrDropdown and PlrDropdown.SetValue then
+	if chosen then
 		PlrDropdown:SetValue(chosen)
-	elseif PlrDropdown and PlrDropdown.SetValue then
+	else
 		PlrDropdown:SetValue("")
 		setSpectateTarget(nil)
 	end
@@ -2261,25 +2133,13 @@ local removingConn = Players.PlayerRemoving:Connect(function(plr)
 	task.defer(function() syncPlayerList(nil) end)
 end)
 
-local hitboxRefreshClock = 0
 local steppedConn = RunService.Stepped:Connect(function()
 	stepNoclip()
-	enforceHitboxNoCollide()
 end)
 
 local heartbeatConn = RunService.Heartbeat:Connect(function(dt)
 	stepFly(dt)
 	stepSpeed(dt)
-
-	if HitboxEnabled then
-		hitboxRefreshClock += dt
-		if hitboxRefreshClock >= math.max(0.1, HitboxRefreshTime) then
-			hitboxRefreshClock = 0
-			updateHitboxes()
-		end
-	else
-		hitboxRefreshClock = 0
-	end
 
 	if NoFogEnabled then
 		Lighting.FogStart = 1e6
@@ -2327,18 +2187,13 @@ local heartbeatConn = RunService.Heartbeat:Connect(function(dt)
 	end
 end)
 
-local ownerTagSyncClock = 0
-local renderConn = RunService.RenderStepped:Connect(function(dt)
+local renderConn = RunService.RenderStepped:Connect(function()
 	Camera = Workspace.CurrentCamera
-	if not Camera then return end
+	local viewportSize = Camera.ViewportSize
 
 	updateBillboardEsp()
-
-	ownerTagSyncClock += dt
-	if ownerTagSyncClock >= 0.15 then
-		ownerTagSyncClock = 0
-		syncOwnerTagVisuals()
-	end
+	syncOwnerTagVisuals()
+	updateHitboxes()
 
 	if SpectatingTarget and SpectatingTarget.Parent then
 		local sHum = SpectatingTarget.Character and SpectatingTarget.Character:FindFirstChildOfClass("Humanoid")
@@ -2347,18 +2202,47 @@ local renderConn = RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 
-	if not CamlockActive then return end
+	if FovEnabled then
+		local fovCenter = getFovCenter(viewportSize)
+		local activeFovColor = FovRainbow and getRainbowColor(0.65) or FovColor
+		local activeFovRadius = FovRadius
+		if FovPulse then
+			activeFovRadius = math.max(8, FovRadius + math.sin(os.clock() * FovPulseSpeed) * (FovRadius * 0.15))
+		end
+		local fovOpacity = 1 - FovTransparency
 
-	if Camera.CameraType ~= Enum.CameraType.Custom then
-		Camera.CameraType = Enum.CameraType.Custom
+		FovCircle.Position = fovCenter
+		FovCircle.Radius = activeFovRadius
+		FovCircle.NumSides = FovSides
+		FovCircle.Filled = FovFilled
+		FovCircle.Thickness = FovThickness
+		FovCircle.Color = activeFovColor
+		FovCircle.Transparency = fovOpacity
+		FovCircle.Visible = true
+
+		if FovOutline then
+			FovCircleOutline.Position = fovCenter
+			FovCircleOutline.Radius = activeFovRadius
+			FovCircleOutline.NumSides = FovSides
+			FovCircleOutline.Thickness = FovThickness + 2
+			FovCircleOutline.Color = FovOutlineColor
+			FovCircleOutline.Transparency = fovOpacity
+			FovCircleOutline.Visible = true
+		else
+			FovCircleOutline.Visible = false
+		end
+	else
+		hideFovDrawing()
 	end
+
+	if not CamlockActive then return end
 
 	if not isPlayerTargetable(LockedTarget) then
 		if LockedTarget and DeathCheckEnabled then
 			setCamlockState(false)
 			return
 		end
-		LockedTarget = getClosestTargetToCenter()
+		LockedTarget = getClosestTargetInFov()
 		if not LockedTarget then return end
 	end
 
@@ -2377,7 +2261,6 @@ local renderConn = RunService.RenderStepped:Connect(function(dt)
 end)
 
 Library:OnUnload(function()
-	setCamlockState(false)
 	for plr, _ in pairs(BillboardEspPool) do
 		removeEspEntry(plr)
 	end
@@ -2387,22 +2270,17 @@ Library:OnUnload(function()
 	setFlyState(false)
 	setSpeedState(false)
 	setNoclipState(false)
-	setTriggerBotArmed(false)
 	applyNoFogState(false)
-	applyNoVoidState(false)
-	setAntiStompState(false)
-	RapidFireEnabled = false
-	stopRapidFireLoop()
-	NoSpreadEnabled = false
 	setSpectateTarget(nil)
 	if addedConn then addedConn:Disconnect() end
 	if removingConn then removingConn:Disconnect() end
 	if steppedConn then steppedConn:Disconnect() end
 	if heartbeatConn then heartbeatConn:Disconnect() end
 	if renderConn then renderConn:Disconnect() end
+	if FovCircle then FovCircle:Remove() end
+	if FovCircleOutline then FovCircleOutline:Remove() end
 	if FloatingGui then FloatingGui:Destroy() end
 	if FlyFloatingGui then FlyFloatingGui:Destroy() end
 	if SpeedFloatingGui then SpeedFloatingGui:Destroy() end
 	if NoclipFloatingGui then NoclipFloatingGui:Destroy() end
-	if TriggerFloatingGui then TriggerFloatingGui:Destroy() end
 end)
