@@ -28,27 +28,14 @@ local Tabs = {
 	Settings = Window:AddTab("Settings"),
 }
 
--- CAMLOCK & FOV STATE
+-- CAMLOCK STATE
 local CamlockActive = false
 local LockedTarget = nil
 local DeathCheckEnabled = true
 local PredictionVal = 0
-local SmoothnessVal = 0.5
+local SmoothnessVal = 1
 local AimPartName = "HumanoidRootPart"
-
-local FovEnabled = false
-local FovRadius = 120
-local FovSides = 48
-local FovThickness = 1.5
-local FovTransparency = 0
-local FovFilled = false
-local FovOutline = true
-local FovRainbow = false
-local FovPulse = false
-local FovPulseSpeed = 5
-local FovColor = Color3.fromRGB(160, 120, 255)
-local FovOutlineColor = Color3.fromRGB(0, 0, 0)
-local FovAnchorMode = "Screen Center"
+local SavedCameraType = nil
 
 -- HITBOX EXPANDER STATE
 local HitboxEnabled = false
@@ -277,39 +264,6 @@ local SpeedFloatingGui, SpeedFloatingBtn
 local NoclipFloatingGui, NoclipFloatingBtn
 local TriggerFloatingGui, TriggerFloatingBtn
 
-local function safeCreateDrawing(kind, props)
-	if type(Drawing) ~= "table" or type(Drawing.new) ~= "function" then
-		return nil
-	end
-	local ok, obj = pcall(Drawing.new, kind)
-	if not ok or not obj then return nil end
-	for k, v in pairs(props) do
-		pcall(function() obj[k] = v end)
-	end
-	return obj
-end
-
-local FovCircleOutline = safeCreateDrawing("Circle", {
-	Visible = false,
-	Color = FovOutlineColor,
-	Thickness = FovThickness + 2,
-	Filled = false,
-})
-
-local FovCircle = safeCreateDrawing("Circle", {
-	Visible = false,
-	Radius = FovRadius,
-	NumSides = FovSides,
-	Filled = FovFilled,
-	Thickness = FovThickness,
-	Color = FovColor,
-})
-
-local function hideFovDrawing()
-	if FovCircle then pcall(function() FovCircle.Visible = false end) end
-	if FovCircleOutline then pcall(function() FovCircleOutline.Visible = false end) end
-end
-
 local R6_FALLBACKS = {
 	Head = { "Head" },
 	HumanoidRootPart = { "HumanoidRootPart", "Torso" },
@@ -371,29 +325,11 @@ local function isTeammate(player)
 	return false
 end
 
-local function getFovCenter(viewportSize)
-	if FovAnchorMode == "Floating C" and FloatingGui and FloatingGui.Enabled and FloatingBtn then
-		local absPos = FloatingBtn.AbsolutePosition
-		local absSize = FloatingBtn.AbsoluteSize
-		return Vector2.new(absPos.X + absSize.X * 0.5, absPos.Y + absSize.Y * 0.5)
-	elseif FovAnchorMode == "Follow Target" and LockedTarget and isPlayerTargetable(LockedTarget) then
-		local part = resolveAimPart(LockedTarget.Character, AimPartName)
-		if part and Camera then
-			local screenPos, onScreen = Camera:WorldToViewportPoint(part.Position)
-			if onScreen and screenPos.Z > 0 then
-				return Vector2.new(screenPos.X, screenPos.Y)
-			end
-		end
-	end
-	return Vector2.new(viewportSize.X * 0.5, viewportSize.Y * 0.5)
-end
-
-local function getClosestTargetInFov()
+local function getClosestTargetToCenter()
 	Camera = Workspace.CurrentCamera
 	if not Camera then return nil end
 	local viewportSize = Camera.ViewportSize
-	local origin = getFovCenter(viewportSize)
-	local maxRadius = FovEnabled and FovRadius or math.huge
+	local origin = Vector2.new(viewportSize.X * 0.5, viewportSize.Y * 0.5)
 	local bestPlr, bestDist = nil, math.huge
 
 	for _, plr in ipairs(Players:GetPlayers()) do
@@ -403,7 +339,7 @@ local function getClosestTargetInFov()
 				local screenPos, onScreen = Camera:WorldToViewportPoint(part.Position)
 				if onScreen and screenPos.Z > 0 then
 					local dist = (Vector2.new(screenPos.X, screenPos.Y) - origin).Magnitude
-					if dist <= maxRadius and dist < bestDist then
+					if dist < bestDist then
 						bestDist = dist
 						bestPlr = plr
 					end
@@ -416,18 +352,31 @@ end
 
 local function setCamlockState(state, forcedTarget)
 	CamlockActive = state
+	Camera = Workspace.CurrentCamera
 	if CamlockActive then
-		local candidate = forcedTarget or getClosestTargetInFov()
+		if Camera and SavedCameraType == nil then
+			SavedCameraType = Camera.CameraType
+			Camera.CameraType = Enum.CameraType.Custom
+		end
+		local candidate = forcedTarget or getClosestTargetToCenter()
 		if candidate and isPlayerTargetable(candidate) then
 			LockedTarget = candidate
 			if FloatingBtn then FloatingBtn.TextColor3 = Color3.fromRGB(110, 255, 140) end
 		else
 			CamlockActive = false
 			LockedTarget = nil
+			if Camera and SavedCameraType ~= nil then
+				Camera.CameraType = SavedCameraType
+				SavedCameraType = nil
+			end
 			if FloatingBtn then FloatingBtn.TextColor3 = Color3.fromRGB(255, 255, 255) end
 		end
 	else
 		LockedTarget = nil
+		if Camera and SavedCameraType ~= nil then
+			Camera.CameraType = SavedCameraType
+			SavedCameraType = nil
+		end
 		if FloatingBtn then FloatingBtn.TextColor3 = Color3.fromRGB(255, 255, 255) end
 	end
 end
@@ -1318,6 +1267,7 @@ end)
 TriggerFloatingGui, TriggerFloatingBtn = createFloatingButton("TriggerFloatingGui", "TButton", "T", 0.83, function()
 	setTriggerBotArmed(not TriggerBotActive)
 end)
+
 local function captureFogState()
 	if SavedFogState then return end
 	local atmospheres = {}
@@ -1586,7 +1536,7 @@ local function teleportToPlayer(player)
 	end
 end
 -- UI GROUPS & CONTROLS
-local CombatBox = Tabs.Combat:AddLeftGroupbox("Camlock & FOV")
+local CombatBox = Tabs.Combat:AddLeftGroupbox("Camlock")
 local HitboxBox = Tabs.Combat:AddRightGroupbox("Hitbox Expander")
 local TriggerBox = Tabs.Combat:AddRightGroupbox("Triggerbot")
 
@@ -1624,107 +1574,39 @@ CombatBox:AddInput("PredictionInput", {
 	Text = "Prediction (0 - 0.20)",
 	Placeholder = "0 to 0.20",
 	Callback = function(v)
-		local num = tonumber(v)
+		local cleaned = tostring(v or ""):gsub("%s+", "")
+		local num = tonumber(cleaned)
 		if num then PredictionVal = math.clamp(num, 0, 0.20) end
 	end,
 })
 
-CombatBox:AddInput("SmoothnessInput", {
-	Default = "0.5",
-	Numeric = false,
-	Finished = true,
-	Text = "Smoothness (0 = Smooth, 1 = Snap)",
-	Placeholder = "0 to 1",
+CombatBox:AddSlider("SmoothnessSlider", {
+	Text = "Smoothness (1 = Instant Snap)",
+	Default = 1,
+	Min = 0.01,
+	Max = 1,
+	Rounding = 2,
 	Callback = function(v)
 		local num = tonumber(v)
-		if num then SmoothnessVal = math.clamp(num, 0, 1) end
+		if num then
+			SmoothnessVal = num >= 0.99 and 1 or math.clamp(num, 0.01, 1)
+		end
 	end,
 })
 
-CombatBox:AddLabel("Camlock FOV Customizer", true)
-
-CombatBox:AddToggle("FovEnabledToggle", {
-	Text = "Enable Camlock FOV",
-	Default = false,
-	Callback = function(v) FovEnabled = v end,
-}):AddColorPicker("FovColorPicker", {
-	Default = FovColor,
-	Title = "FOV Color",
-	Callback = function(c) FovColor = c end,
-})
-
-CombatBox:AddToggle("FovFilledToggle", {
-	Text = "Filled FOV",
-	Default = false,
-	Callback = function(v) FovFilled = v end,
-})
-
-CombatBox:AddToggle("FovOutlineToggle", {
-	Text = "FOV Outline",
-	Default = true,
-	Callback = function(v) FovOutline = v end,
-}):AddColorPicker("FovOutlinePicker", {
-	Default = FovOutlineColor,
-	Title = "FOV Outline Color",
-	Callback = function(c) FovOutlineColor = c end,
-})
-
-CombatBox:AddToggle("FovRainbowToggle", {
-	Text = "Rainbow FOV",
-	Default = false,
-	Callback = function(v) FovRainbow = v end,
-})
-
-CombatBox:AddToggle("FovPulseToggle", {
-	Text = "Pulse FOV Radius",
-	Default = false,
-	Callback = function(v) FovPulse = v end,
-})
-
-CombatBox:AddDropdown("FovAnchorDropdown", {
-	Values = { "Screen Center", "Floating C", "Follow Target" },
-	Default = 1,
-	Multi = false,
-	Text = "FOV Anchor",
-	Callback = function(v) FovAnchorMode = v end,
-})
-
-CombatBox:AddSlider("FovRadiusSlider", {
-	Text = "FOV Radius",
-	Default = 120,
-	Min = 15,
-	Max = 600,
-	Rounding = 0,
-	Suffix = "px",
-	Callback = function(v) FovRadius = v end,
-})
-
-CombatBox:AddSlider("FovSidesSlider", {
-	Text = "FOV Sides (3=Tri, 48=Circle)",
-	Default = 48,
-	Min = 3,
-	Max = 64,
-	Rounding = 0,
-	Callback = function(v) FovSides = v end,
-})
-
-CombatBox:AddSlider("FovThicknessSlider", {
-	Text = "FOV Thickness",
-	Default = 1.5,
-	Min = 0.5,
-	Max = 8,
-	Rounding = 1,
-	Suffix = "px",
-	Callback = function(v) FovThickness = v end,
-})
-
-CombatBox:AddSlider("FovTransparencySlider", {
-	Text = "FOV Transparency",
-	Default = 0,
-	Min = 0,
-	Max = 1,
-	Rounding = 2,
-	Callback = function(v) FovTransparency = v end,
+CombatBox:AddInput("SmoothnessInput", {
+	Default = "1",
+	Numeric = false,
+	Finished = false,
+	Text = "Smoothness Exact (0.01 - 1)",
+	Placeholder = "0.01 to 1",
+	Callback = function(v)
+		local cleaned = tostring(v or ""):gsub("%s+", "")
+		local num = tonumber(cleaned)
+		if num then
+			SmoothnessVal = num >= 0.99 and 1 or math.clamp(num, 0.01, 1)
+		end
+	end,
 })
 
 HitboxBox:AddToggle("HitboxEnabledToggle", {
@@ -2578,7 +2460,6 @@ local ownerTagSyncClock = 0
 local renderConn = RunService.RenderStepped:Connect(function(dt)
 	Camera = Workspace.CurrentCamera
 	if not Camera then return end
-	local viewportSize = Camera.ViewportSize
 
 	updateBillboardEsp()
 
@@ -2595,51 +2476,18 @@ local renderConn = RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 
-	if FovEnabled and FovCircle then
-		local fovCenter = getFovCenter(viewportSize)
-		local activeFovColor = FovRainbow and getRainbowColor(0.65) or FovColor
-		local activeFovRadius = FovRadius
-		if FovPulse then
-			activeFovRadius = math.max(8, FovRadius + math.sin(os.clock() * FovPulseSpeed) * (FovRadius * 0.15))
-		end
-		local fovOpacity = math.clamp(1 - FovTransparency, 0, 1)
-
-		pcall(function()
-			FovCircle.Position = fovCenter
-			FovCircle.Radius = activeFovRadius
-			FovCircle.NumSides = FovSides
-			FovCircle.Filled = FovFilled
-			FovCircle.Thickness = FovThickness
-			FovCircle.Color = activeFovColor
-			FovCircle.Transparency = fovOpacity
-			FovCircle.Visible = true
-		end)
-
-		if FovOutline and FovCircleOutline then
-			pcall(function()
-				FovCircleOutline.Position = fovCenter
-				FovCircleOutline.Radius = activeFovRadius
-				FovCircleOutline.NumSides = FovSides
-				FovCircleOutline.Thickness = FovThickness + 2
-				FovCircleOutline.Color = FovOutlineColor
-				FovCircleOutline.Transparency = fovOpacity
-				FovCircleOutline.Visible = true
-			end)
-		elseif FovCircleOutline then
-			pcall(function() FovCircleOutline.Visible = false end)
-		end
-	else
-		hideFovDrawing()
-	end
-
 	if not CamlockActive then return end
+
+	if Camera.CameraType ~= Enum.CameraType.Custom then
+		Camera.CameraType = Enum.CameraType.Custom
+	end
 
 	if not isPlayerTargetable(LockedTarget) then
 		if LockedTarget and DeathCheckEnabled then
 			setCamlockState(false)
 			return
 		end
-		LockedTarget = getClosestTargetInFov()
+		LockedTarget = getClosestTargetToCenter()
 		if not LockedTarget then return end
 	end
 
@@ -2658,6 +2506,7 @@ local renderConn = RunService.RenderStepped:Connect(function(dt)
 end)
 
 Library:OnUnload(function()
+	setCamlockState(false)
 	for plr, _ in pairs(BillboardEspPool) do
 		removeEspEntry(plr)
 	end
@@ -2680,8 +2529,6 @@ Library:OnUnload(function()
 	if steppedConn then steppedConn:Disconnect() end
 	if heartbeatConn then heartbeatConn:Disconnect() end
 	if renderConn then renderConn:Disconnect() end
-	if FovCircle then pcall(function() FovCircle:Remove() end) end
-	if FovCircleOutline then pcall(function() FovCircleOutline:Remove() end) end
 	if FloatingGui then FloatingGui:Destroy() end
 	if FlyFloatingGui then FlyFloatingGui:Destroy() end
 	if SpeedFloatingGui then SpeedFloatingGui:Destroy() end
