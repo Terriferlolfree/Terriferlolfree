@@ -2075,7 +2075,10 @@ OwnerTagBox:AddToggle("OwnerTagEnabledToggle", {
 		OwnerTagEnabled = v
 		syncOwnerTagVisuals()
 	end,
-}):AddColorPicker("OwnerTagSolidColorPicker", {
+})
+
+OwnerTagBox:AddLabel("Solid Tag Color")
+OwnerTagBox:AddColorPicker("OwnerTagSolidColorPicker", {
 	Default = OwnerTagTextColor,
 	Title = "Solid Tag Color",
 	Callback = function(c)
@@ -2138,7 +2141,8 @@ OwnerTagBox:AddToggle("OwnerTagGradToggle", {
 	end,
 })
 
-OwnerTagBox:AddLabel("Gradient Start"):AddColorPicker("OwnerTagGradStartPicker", {
+OwnerTagBox:AddLabel("Gradient Start")
+OwnerTagBox:AddColorPicker("OwnerTagGradStartPicker", {
 	Default = OwnerTagGradStart,
 	Title = "Owner Tag Gradient Start",
 	Callback = function(c)
@@ -2147,7 +2151,8 @@ OwnerTagBox:AddLabel("Gradient Start"):AddColorPicker("OwnerTagGradStartPicker",
 	end,
 })
 
-OwnerTagBox:AddLabel("Gradient Mid"):AddColorPicker("OwnerTagGradMidPicker", {
+OwnerTagBox:AddLabel("Gradient Mid")
+OwnerTagBox:AddColorPicker("OwnerTagGradMidPicker", {
 	Default = OwnerTagGradMid,
 	Title = "Owner Tag Gradient Mid",
 	Callback = function(c)
@@ -2156,7 +2161,8 @@ OwnerTagBox:AddLabel("Gradient Mid"):AddColorPicker("OwnerTagGradMidPicker", {
 	end,
 })
 
-OwnerTagBox:AddLabel("Gradient End"):AddColorPicker("OwnerTagGradEndPicker", {
+OwnerTagBox:AddLabel("Gradient End")
+OwnerTagBox:AddColorPicker("OwnerTagGradEndPicker", {
 	Default = OwnerTagGradEnd,
 	Title = "Owner Tag Gradient End",
 	Callback = function(c)
@@ -2172,7 +2178,10 @@ OwnerTagBox:AddToggle("OwnerTagGlowToggle", {
 		OwnerTagGlowEnabled = v
 		syncOwnerTagVisuals()
 	end,
-}):AddColorPicker("OwnerTagGlowColorPicker", {
+})
+
+OwnerTagBox:AddLabel("Owner Tag Glow Color")
+OwnerTagBox:AddColorPicker("OwnerTagGlowColorPicker", {
 	Default = OwnerTagGlowColor,
 	Title = "Owner Tag Glow Color",
 	Callback = function(c)
@@ -2405,12 +2414,15 @@ SetBox:AddToggle("LockDrag", {
 	Default = false,
 	Callback = function(locked) Library.CanDrag = not locked end,
 })
-SetBox:AddLabel("Toggle Keybind"):AddKeyPicker("MenuToggleKey", {
-	Default = "RightShift",
-	NoUI = true,
-	Text = "Menu Toggle",
-})
-Library.ToggleKeybind = Options.MenuToggleKey
+
+if SetBox.AddKeyPicker then
+	SetBox:AddKeyPicker("MenuToggleKey", {
+		Default = "RightShift",
+		NoUI = true,
+		Text = "Menu Toggle",
+	})
+	Library.ToggleKeybind = Options.MenuToggleKey
+end
 
 SetBox:AddButton({
 	Text = "Unload UI",
@@ -2433,7 +2445,9 @@ local PlrDropdown = PlayerBox:AddDropdown("TargetPlayer", {
 
 local function syncPlayerList(preferredName)
 	local updated = getPlayerNames(false)
-	PlrDropdown:SetValues(updated)
+	if PlrDropdown and PlrDropdown.SetValues then
+		PlrDropdown:SetValues(updated)
+	end
 	local chosen = nil
 	if preferredName and table.find(updated, preferredName) then
 		chosen = preferredName
@@ -2442,9 +2456,9 @@ local function syncPlayerList(preferredName)
 	elseif #updated > 0 then
 		chosen = updated[1]
 	end
-	if chosen then
+	if chosen and PlrDropdown and PlrDropdown.SetValue then
 		PlrDropdown:SetValue(chosen)
-	else
+	elseif PlrDropdown and PlrDropdown.SetValue then
 		PlrDropdown:SetValue("")
 		setSpectateTarget(nil)
 	end
@@ -2560,13 +2574,19 @@ local heartbeatConn = RunService.Heartbeat:Connect(function(dt)
 	end
 end)
 
-local renderConn = RunService.RenderStepped:Connect(function()
+local ownerTagSyncClock = 0
+local renderConn = RunService.RenderStepped:Connect(function(dt)
 	Camera = Workspace.CurrentCamera
 	if not Camera then return end
 	local viewportSize = Camera.ViewportSize
 
 	updateBillboardEsp()
-	syncOwnerTagVisuals()
+
+	ownerTagSyncClock += dt
+	if ownerTagSyncClock >= 0.15 then
+		ownerTagSyncClock = 0
+		syncOwnerTagVisuals()
+	end
 
 	if SpectatingTarget and SpectatingTarget.Parent then
 		local sHum = SpectatingTarget.Character and SpectatingTarget.Character:FindFirstChildOfClass("Humanoid")
