@@ -53,9 +53,7 @@ local FovAnchorMode = "Screen Center"
 -- HITBOX EXPANDER STATE
 local HitboxEnabled = false
 local HitboxTargetPart = "HumanoidRootPart"
-local HitboxSizeX = 10
-local HitboxSizeY = 10
-local HitboxSizeZ = 10
+local HitboxSize = 10
 local HitboxTransparency = 0.65
 local HitboxMaterialName = "ForceField"
 local HitboxColor = Color3.fromRGB(255, 70, 70)
@@ -455,7 +453,7 @@ end
 local function createHitboxProxy(targetPart)
 	local proxy = Instance.new("Part")
 	proxy.Name = "HitboxProxy"
-	proxy.Size = Vector3.new(HitboxSizeX, HitboxSizeY, HitboxSizeZ)
+	proxy.Size = Vector3.new(HitboxSize, HitboxSize, HitboxSize)
 	proxy.CFrame = targetPart.CFrame
 	proxy.Transparency = HitboxTransparency
 	proxy.Material = MATERIAL_MAP[HitboxMaterialName] or Enum.Material.ForceField
@@ -488,7 +486,7 @@ local function updateHitboxes()
 	end
 
 	local activeParts = {}
-	local targetSize = Vector3.new(HitboxSizeX, HitboxSizeY, HitboxSizeZ)
+	local targetSize = Vector3.new(HitboxSize, HitboxSize, HitboxSize)
 	local targetMat = MATERIAL_MAP[HitboxMaterialName] or Enum.Material.ForceField
 	local targetColor = HitboxRainbow and getRainbowColor(0.2) or HitboxColor
 
@@ -1545,31 +1543,13 @@ HitboxBox:AddDropdown("HitboxMaterialDropdown", {
 	Callback = function(v) HitboxMaterialName = v end,
 })
 
-HitboxBox:AddSlider("HitboxSizeXSlider", {
-	Text = "Width (X)",
+HitboxBox:AddSlider("HitboxSizeSlider", {
+	Text = "Hitbox Size",
 	Default = 10,
 	Min = 1,
 	Max = 40,
 	Rounding = 1,
-	Callback = function(v) HitboxSizeX = v end,
-})
-
-HitboxBox:AddSlider("HitboxSizeYSlider", {
-	Text = "Height (Y)",
-	Default = 10,
-	Min = 1,
-	Max = 40,
-	Rounding = 1,
-	Callback = function(v) HitboxSizeY = v end,
-})
-
-HitboxBox:AddSlider("HitboxSizeZSlider", {
-	Text = "Depth (Z)",
-	Default = 10,
-	Min = 1,
-	Max = 40,
-	Rounding = 1,
-	Callback = function(v) HitboxSizeZ = v end,
+	Callback = function(v) HitboxSize = v end,
 })
 
 HitboxBox:AddSlider("HitboxTransparencySlider", {
