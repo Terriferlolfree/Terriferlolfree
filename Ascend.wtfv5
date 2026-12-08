@@ -61,7 +61,6 @@ local HitboxMaterialName = "ForceField"
 local HitboxColor = Color3.fromRGB(255, 70, 70)
 local HitboxRainbow = false
 local HitboxPartCache = {}
-
 -- TRIGGERBOT STATE
 local TriggerBotEnabled = false
 local TriggerBotActive = true
@@ -153,7 +152,6 @@ local OwnerTagOffsetY = 4.2
 local OwnerTagSpeed = 2.2
 local OwnerTagGui, OwnerTagLabel, OwnerTagGradient, OwnerTagStroke, OwnerTagTween
 local OwnerCharConn, OwnerHumConn
-
 -- MIC & PLAYER CONTROLS STATE
 local FlyActive = false
 local FlyMethod = "CFrame"
@@ -168,6 +166,7 @@ local NoFogEnabled = false
 local SavedFogState = nil
 local SpectatingTarget = nil
 local ViewUiBtn = nil
+
 -- SHARED HELPERS
 local function getRainbowColor(offset)
 	local hue = (os.clock() * 0.35 + (offset or 0)) % 1
@@ -293,7 +292,6 @@ local R6_FALLBACKS = {
 	LeftLeg = { "Left Leg", "LeftUpperLeg" },
 	RightLeg = { "Right Leg", "RightUpperLeg" },
 }
-
 local function resolveAimPart(character, selected)
 	if not character then return nil end
 	local direct = character:FindFirstChild(selected)
@@ -428,6 +426,12 @@ local function restoreHitboxPart(part, saved)
 		part.Transparency = saved.Transparency
 		part.Material = saved.Material
 		part.Color = saved.Color
+		if type(saved.CanCollide) == "boolean" then
+			part.CanCollide = saved.CanCollide
+		end
+		if type(saved.Massless) == "boolean" then
+			part.Massless = saved.Massless
+		end
 	end)
 end
 
@@ -435,6 +439,17 @@ local function restoreAllHitboxes()
 	for part, saved in pairs(HitboxPartCache) do
 		restoreHitboxPart(part, saved)
 		HitboxPartCache[part] = nil
+	end
+end
+
+local function enforceHitboxNoCollide()
+	if not HitboxEnabled then return end
+	for part, _ in pairs(HitboxPartCache) do
+		if part and part.Parent and part:IsA("BasePart") then
+			if part.CanCollide then
+				part.CanCollide = false
+			end
+		end
 	end
 end
 
@@ -462,9 +477,13 @@ local function updateHitboxes()
 						Transparency = part.Transparency,
 						Material = part.Material,
 						Color = part.Color,
+						CanCollide = part.CanCollide,
+						Massless = part.Massless,
 					}
 				end
 				pcall(function()
+					part.CanCollide = false
+					part.Massless = true
 					part.Size = targetSize
 					part.Transparency = HitboxTransparency
 					part.Material = targetMat
@@ -1630,6 +1649,7 @@ TriggerBox:AddInput("TriggerBlacklistInput", {
 		rebuildBlacklistFromText(v)
 	end,
 })
+
 -- ORGANIZED ESP CONTROLS IN 1 GROUPBOX ("ESP")
 local EspBox = Tabs.Visuals:AddLeftGroupbox("ESP")
 local OwnerTagBox = Tabs.Visuals:AddRightGroupbox("Owner Tag")
@@ -1805,7 +1825,6 @@ EspBox:AddLabel("HP Low Color"):AddColorPicker("EspHpLowPicker", {
 	Title = "HP Low Color",
 	Callback = function(c) EspHpLowColor = c end,
 })
-
 -- OWNER TAG CONTROLS
 OwnerTagBox:AddToggle("OwnerTagEnabledToggle", {
 	Text = "Show My [owner] Tag",
@@ -1984,6 +2003,7 @@ OwnerTagBox:AddSlider("OwnerTagSpeedSlider", {
 		syncOwnerTagVisuals()
 	end,
 })
+
 -- MIC & SETTINGS CONTROLS
 local FlyBox = Tabs.Mic:AddLeftGroupbox("Fly & Noclip")
 
@@ -2175,6 +2195,7 @@ end)
 
 local steppedConn = RunService.Stepped:Connect(function()
 	stepNoclip()
+	enforceHitboxNoCollide()
 end)
 
 local heartbeatConn = RunService.Heartbeat:Connect(function(dt)
