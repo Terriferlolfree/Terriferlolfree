@@ -10,8 +10,14 @@ local Mouse = LocalPlayer:GetMouse()
 local Camera = Workspace.CurrentCamera
 
 local URL = "https://raw.githubusercontent.com/Terriferlolfree/Terriferlolfree/refs/heads/main/test-branch-mobile-v2-fixed.lua.txt"
-local Library = loadstring(game:HttpGet(URL))()
-local Options = (type(getgenv) == "function" and getgenv().Options) or {}
+local okLib, Library = pcall(function()
+	return loadstring(game:HttpGet(URL))()
+end)
+if not okLib or type(Library) ~= "table" then
+	warn("[Ascend] UI library failed to load: " .. tostring(Library))
+	return
+end
+local Options = Library.Options or (type(getgenv) == "function" and getgenv().Options) or {}
 
 local Window = Library:CreateWindow({
 	Title = "Ascend.wtf",
@@ -331,7 +337,6 @@ local function getClosestTargetToCenter()
 	local viewportSize = Camera.ViewportSize
 	local origin = Vector2.new(viewportSize.X * 0.5, viewportSize.Y * 0.5)
 	local bestPlr, bestDist = nil, math.huge
-
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if isPlayerTargetable(plr) then
 			local part = resolveAimPart(plr.Character, AimPartName)
@@ -682,7 +687,6 @@ local function formatEspPlayerName(player)
 	end
 	return player.Name
 end
-
 local function clearCharacterEsp(data)
 	if not data then return end
 	if data.Connections then
@@ -956,6 +960,8 @@ local function updateBillboardEsp()
 			data.NameGui.StudsOffset = Vector3.new(0, EspNameOffsetY, 0)
 		end
 
+		if gradientsChanged then rebuildEspGradients(data) end
+
 		if show and data.BoxGui then
 			local isLocked = (CamlockActive and LockedTarget == plr)
 			local teamColor = (EspUseTeamColor and plr.TeamColor) and plr.TeamColor.Color or nil
@@ -989,10 +995,6 @@ local function updateBillboardEsp()
 				data.FillGradient.Transparency = NumberSequence.new(1)
 			end
 
-			if gradientsChanged then
-				rebuildEspGradients(data)
-			end
-
 			if data.NameLabel then
 				data.NameLabel.Text = formatEspPlayerName(plr)
 				data.NameLabel.TextScaled = false
@@ -1008,7 +1010,6 @@ local function updateBillboardEsp()
 						or EspTextColor
 				end
 			end
-
 			if data.ToolLabel then
 				data.ToolLabel.Visible = EspShowTool
 				data.ToolLabel.TextColor3 = rainbowAccent or EspToolColor
@@ -1325,7 +1326,6 @@ local function applyNoVoidState(enabled)
 		end)
 	end
 end
-
 local function setAntiStompState(enabled)
 	AntiStompEnabled = enabled
 	if AntiStompLoop then
@@ -1695,7 +1695,6 @@ TriggerBox:AddToggle("TriggerFloatingToggle", {
 		if not v and TriggerMode == "Toggle" then setTriggerBotArmed(false) end
 	end,
 })
-
 TriggerBox:AddDropdown("TriggerModeDropdown", {
 	Values = { "Always", "Toggle", "Hold" },
 	Default = 1,
@@ -1959,8 +1958,7 @@ OwnerTagBox:AddToggle("OwnerTagEnabledToggle", {
 	end,
 })
 
-OwnerTagBox:AddLabel("Solid Tag Color")
-OwnerTagBox:AddColorPicker("OwnerTagSolidColorPicker", {
+OwnerTagBox:AddLabel("Solid Tag Color"):AddColorPicker("OwnerTagSolidColorPicker", {
 	Default = OwnerTagTextColor,
 	Title = "Solid Tag Color",
 	Callback = function(c)
@@ -2023,8 +2021,7 @@ OwnerTagBox:AddToggle("OwnerTagGradToggle", {
 	end,
 })
 
-OwnerTagBox:AddLabel("Gradient Start")
-OwnerTagBox:AddColorPicker("OwnerTagGradStartPicker", {
+OwnerTagBox:AddLabel("Gradient Start"):AddColorPicker("OwnerTagGradStartPicker", {
 	Default = OwnerTagGradStart,
 	Title = "Owner Tag Gradient Start",
 	Callback = function(c)
@@ -2033,8 +2030,7 @@ OwnerTagBox:AddColorPicker("OwnerTagGradStartPicker", {
 	end,
 })
 
-OwnerTagBox:AddLabel("Gradient Mid")
-OwnerTagBox:AddColorPicker("OwnerTagGradMidPicker", {
+OwnerTagBox:AddLabel("Gradient Mid"):AddColorPicker("OwnerTagGradMidPicker", {
 	Default = OwnerTagGradMid,
 	Title = "Owner Tag Gradient Mid",
 	Callback = function(c)
@@ -2043,8 +2039,7 @@ OwnerTagBox:AddColorPicker("OwnerTagGradMidPicker", {
 	end,
 })
 
-OwnerTagBox:AddLabel("Gradient End")
-OwnerTagBox:AddColorPicker("OwnerTagGradEndPicker", {
+OwnerTagBox:AddLabel("Gradient End"):AddColorPicker("OwnerTagGradEndPicker", {
 	Default = OwnerTagGradEnd,
 	Title = "Owner Tag Gradient End",
 	Callback = function(c)
@@ -2062,8 +2057,7 @@ OwnerTagBox:AddToggle("OwnerTagGlowToggle", {
 	end,
 })
 
-OwnerTagBox:AddLabel("Owner Tag Glow Color")
-OwnerTagBox:AddColorPicker("OwnerTagGlowColorPicker", {
+OwnerTagBox:AddLabel("Owner Tag Glow Color"):AddColorPicker("OwnerTagGlowColorPicker", {
 	Default = OwnerTagGlowColor,
 	Title = "Owner Tag Glow Color",
 	Callback = function(c)
@@ -2136,7 +2130,6 @@ OwnerTagBox:AddSlider("OwnerTagSpeedSlider", {
 		syncOwnerTagVisuals()
 	end,
 })
-
 -- MIC & SETTINGS CONTROLS
 local FlyBox = Tabs.Mic:AddLeftGroupbox("Fly & Noclip")
 
