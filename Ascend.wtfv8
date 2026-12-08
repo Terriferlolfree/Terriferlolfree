@@ -54,11 +54,13 @@ local FovAnchorMode = "Screen Center"
 local HitboxEnabled = false
 local HitboxTargetPart = "HumanoidRootPart"
 local HitboxSize = 10
+local HitboxRefreshTime = 5
 local HitboxTransparency = 0.65
 local HitboxMaterialName = "ForceField"
 local HitboxColor = Color3.fromRGB(255, 70, 70)
 local HitboxRainbow = false
 local HitboxPartCache = {}
+local HitboxOriginalCache = {}
 -- TRIGGERBOT STATE
 local TriggerBotEnabled = false
 local TriggerBotActive = true
@@ -162,6 +164,231 @@ local NoclipActive = false
 local NoclipCollideCache = {}
 local NoFogEnabled = false
 local SavedFogState = nil
+local NoVoidEnabled = false
+local SavedFallenPartsDestroyHeight = nil
+local AntiStompEnabled = false
+local AntiStompLoop = nil
+local RapidFireEnabled = false
+local RapidFireDelay = 0.01
+local RapidFireFiring = false
+local NoSpreadEnabled = false
+local NoSpreadAmount = 100
+local SpectatingTarget = nil
+local ViewUiBtn = nil
+
+-- SHARED HELPERS
+local function getRainbowColor(offset)
+	local hue = (os.clock() * 0.35 + (offset or 0)) % 1
+	return Color3.fromHSV(hue, 1, 1)
+end
+
+local function loopTween(obj, duration, goal)
+	local tween = TweenService:Create(
+		obj,
+		TweenInfo.new(duration, Enum.EasingStyle.Linear, Enum.EasingDirection.In, -1, false),
+		goal
+	)
+	tween:Play()
+	return tween
+end
+
+local function makeDraggable(guiObject, onClickCallback)
+	local dragging = false
+	local moved = false
+	local activeInput = nil
+	local dragStart = Vector2.zero
+	local startPos = guiObject.Position
+
+	guiObject.Active = true
+	guiObject.AutoButtonColor = false
+
+	guiObject.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			moved = false
+			activeInput = input
+			dragStart = Vector2.new(input.Position.X, input.Position.Y)
+			startPos = guiObject.Position
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if not dragging or input ~= activeInput then return end
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+local Lighting = game:GetService("Lighting")
+local TweenService = game:GetService("TweenService")
+
+local LocalPlayer = Players.LocalPlayer
+local Mouse = LocalPlayer:GetMouse()
+local Camera = Workspace.CurrentCamera
+
+local URL = "https://raw.githubusercontent.com/Terriferlolfree/Terriferlolfree/refs/heads/main/test-branch-mobile-v2-fixed.lua.txt"
+local Library = loadstring(game:HttpGet(URL))()
+local Options = getgenv().Options
+
+local Window = Library:CreateWindow({
+	Title = "Ascend.wtf",
+	Center = true,
+	AutoShow = true,
+	Resizable = true,
+	TabPadding = 10,
+})
+
+local Tabs = {
+	Combat = Window:AddTab("Combat"),
+	Visuals = Window:AddTab("Visuals"),
+	Mic = Window:AddTab("Mic"),
+	Settings = Window:AddTab("Settings"),
+}
+
+-- CAMLOCK & FOV STATE
+local CamlockActive = false
+local LockedTarget = nil
+local DeathCheckEnabled = true
+local PredictionVal = 0
+local SmoothnessVal = 0.5
+local AimPartName = "HumanoidRootPart"
+
+local FovEnabled = false
+local FovRadius = 120
+local FovSides = 48
+local FovThickness = 1.5
+local FovTransparency = 0
+local FovFilled = false
+local FovOutline = true
+local FovRainbow = false
+local FovPulse = false
+local FovPulseSpeed = 5
+local FovColor = Color3.fromRGB(160, 120, 255)
+local FovOutlineColor = Color3.fromRGB(0, 0, 0)
+local FovAnchorMode = "Screen Center"
+
+-- HITBOX EXPANDER STATE
+local HitboxEnabled = false
+local HitboxTargetPart = "HumanoidRootPart"
+local HitboxSize = 10
+local HitboxRefreshTime = 5
+local HitboxTransparency = 0.65
+local HitboxMaterialName = "ForceField"
+local HitboxColor = Color3.fromRGB(255, 70, 70)
+local HitboxRainbow = false
+local HitboxPartCache = {}
+local HitboxOriginalCache = {}
+-- TRIGGERBOT STATE
+local TriggerBotEnabled = false
+local TriggerBotActive = true
+local TriggerDelay = 0.1
+local TriggerCooldown = 0.12
+local TriggerMode = "Always"
+local TriggerCheckKO = true
+local TriggerCheckTeam = false
+local TriggerRequireTool = true
+local TriggerMaxDistance = 250
+local TriggerBlacklistEnabled = false
+local TriggerBlacklistedTools = {}
+local TriggerLastShot = 0
+local TriggerPending = false
+
+-- BILLBOARD GRADIENT ESP CONFIG & STATE
+local DARK_GRAY = Color3.fromRGB(60, 60, 60)
+local WHITE_TRANSPARENCY = 0.8
+local GRAY_TRANSPARENCY = 0.3
+local NAME_SPEED = 2
+local HP_SPEED = 2
+local FILL_ROTATE_SPEED = 4
+local BOX_WIDTH_SCALE = 0.5
+local BOX_HEIGHT_SCALE = 0.6667
+local BAR_WIDTH = 2
+local NAME_W, NAME_H = 90, 14
+
+local EspEnabled = false
+local EspTeamCheck = false
+local EspUseTeamColor = false
+local EspRainbow = false
+local EspShowBox = true
+local EspBoxFilled = true
+local EspBoxFillTransparency = 0.75
+local EspBoxFillColor = Color3.fromRGB(126, 126, 250)
+local EspBoxFillGradientEnd = DARK_GRAY
+local EspBoxThickness = 1
+local EspBoxColor = Color3.fromRGB(126, 126, 250)
+local EspBoxGradientEnd = DARK_GRAY
+local EspShowName = true
+local EspNameDisplayMode = "Display (@User)"
+local EspNameGradientEnabled = true
+local EspNameStartColor = Color3.fromRGB(255, 0, 120)
+local EspNameMidColor = Color3.fromRGB(255, 255, 255)
+local EspNameEndColor = Color3.fromRGB(0, 200, 255)
+local EspShowTool = false
+local EspToolColor = Color3.fromRGB(210, 210, 255)
+local EspShowHealth = true
+local EspHpFullColor = Color3.fromRGB(0, 255, 0)
+local EspHpMidColor = Color3.fromRGB(255, 150, 0)
+local EspHpLowColor = Color3.fromRGB(255, 0, 0)
+local EspTextSize = 13
+local EspNameOffsetY = 3.6
+local EspTextColor = Color3.fromRGB(255, 255, 255)
+local EspHighlightTarget = true
+local EspTargetColor = Color3.fromRGB(110, 255, 140)
+local BillboardEspPool = {}
+
+-- LOCAL OWNER TAG STATE
+local OWNER_TAG_FONTS = {
+	GothamBlack = Enum.Font.GothamBlack,
+	GothamBold = Enum.Font.GothamBold,
+	GothamSemibold = Enum.Font.GothamSemibold,
+	SourceSansBold = Enum.Font.SourceSansBold,
+	FredokaOne = Enum.Font.FredokaOne,
+	Code = Enum.Font.Code,
+	Arcade = Enum.Font.Arcade,
+	Cartoon = Enum.Font.Cartoon,
+	Fantasy = Enum.Font.Fantasy,
+	Antique = Enum.Font.Antique,
+}
+
+local OwnerTagEnabled = true
+local OwnerTagPrefix = "[owner]"
+local OwnerTagShowDisplayName = true
+local OwnerTagShowDistance = false
+local OwnerTagFontName = "GothamBlack"
+local OwnerTagTextColor = Color3.fromRGB(255, 255, 255)
+local OwnerTagGradStart = Color3.fromRGB(255, 75, 175)
+local OwnerTagGradMid = Color3.fromRGB(255, 255, 255)
+local OwnerTagGradEnd = Color3.fromRGB(115, 215, 255)
+local OwnerTagGradientEnabled = true
+local OwnerTagGlowEnabled = true
+local OwnerTagGlowColor = Color3.fromRGB(190, 120, 255)
+local OwnerTagTextSize = 15
+local OwnerTagWidth = 175
+local OwnerTagHeight = 18
+local OwnerTagOffsetY = 4.2
+local OwnerTagSpeed = 2.2
+local OwnerTagGui, OwnerTagLabel, OwnerTagGradient, OwnerTagStroke, OwnerTagTween
+local OwnerCharConn, OwnerHumConn
+-- MIC & PLAYER CONTROLS STATE
+local FlyActive = false
+local FlyMethod = "CFrame"
+local FlySpeedVal = 60
+local SpeedActive = false
+local SpeedMethod = "WalkSpeed Multiplier"
+local SpeedVal = 2
+local BaseWalkSpeed = 16
+local NoclipActive = false
+local NoclipCollideCache = {}
+local NoFogEnabled = false
+local SavedFogState = nil
+local NoVoidEnabled = false
+local SavedFallenPartsDestroyHeight = nil
+local AntiStompEnabled = false
+local AntiStompLoop = nil
+local RapidFireEnabled = false
+local RapidFireDelay = 0.01
+local RapidFireFiring = false
+local NoSpreadEnabled = false
+local NoSpreadAmount = 100
 local SpectatingTarget = nil
 local ViewUiBtn = nil
 
@@ -432,6 +659,15 @@ local function restoreAllHitboxes()
 		removeHitboxProxy(entry)
 		HitboxPartCache[targetPart] = nil
 	end
+	for part, orig in pairs(HitboxOriginalCache) do
+		if part and part.Parent and part:IsA("BasePart") and orig then
+			pcall(function()
+				part.CanCollide = orig.CanCollide
+				part.Size = orig.Size
+			end)
+		end
+		HitboxOriginalCache[part] = nil
+	end
 end
 
 local function enforceHitboxNoCollide()
@@ -477,9 +713,27 @@ local function createHitboxProxy(targetPart)
 	}
 end
 
+local function syncRootHitboxDirect(plr, char)
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local root = hum and hum.RootPart
+	if not root or not root:IsA("BasePart") then return end
+
+	if not HitboxOriginalCache[root] then
+		HitboxOriginalCache[root] = {
+			CanCollide = root.CanCollide,
+			Size = root.Size,
+		}
+	end
+
+	pcall(function()
+		root.CanCollide = false
+		root.Size = Vector3.new(HitboxSize, HitboxSize, HitboxSize)
+	end)
+end
+
 local function updateHitboxes()
 	if not HitboxEnabled then
-		if next(HitboxPartCache) ~= nil then
+		if next(HitboxPartCache) ~= nil or next(HitboxOriginalCache) ~= nil then
 			restoreAllHitboxes()
 		end
 		return
@@ -491,7 +745,9 @@ local function updateHitboxes()
 	local targetColor = HitboxRainbow and getRainbowColor(0.2) or HitboxColor
 
 	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr ~= LocalPlayer and isAlive(plr.Character) then
+		if plr.UserId ~= LocalPlayer.UserId and plr.Character and isAlive(plr.Character) then
+			syncRootHitboxDirect(plr, plr.Character)
+
 			local part = resolveAimPart(plr.Character, HitboxTargetPart)
 			if part and part:IsA("BasePart") then
 				activeParts[part] = true
@@ -1263,6 +1519,119 @@ local function applyNoFogState(enabled)
 	end
 end
 
+local function applyNoVoidState(enabled)
+	NoVoidEnabled = enabled
+	if enabled then
+		if SavedFallenPartsDestroyHeight == nil then
+			SavedFallenPartsDestroyHeight = Workspace.FallenPartsDestroyHeight
+		end
+		pcall(function()
+			Workspace.FallenPartsDestroyHeight = -0 / 0
+		end)
+	elseif SavedFallenPartsDestroyHeight ~= nil then
+		local prevHeight = SavedFallenPartsDestroyHeight
+		SavedFallenPartsDestroyHeight = nil
+		pcall(function()
+			Workspace.FallenPartsDestroyHeight = prevHeight
+		end)
+	end
+end
+
+local function setAntiStompState(enabled)
+	AntiStompEnabled = enabled
+	if AntiStompLoop then
+		AntiStompLoop:Disconnect()
+		AntiStompLoop = nil
+	end
+	if enabled then
+		AntiStompLoop = RunService.Heartbeat:Connect(function()
+			local c = LocalPlayer.Character
+			if c then
+				local be = c:FindFirstChild("BodyEffects")
+				if be then
+					local KO = be:FindFirstChild("K.O")
+					if KO and KO.Value == true then
+						local hum = c:FindFirstChildOfClass("Humanoid")
+						if hum and hum.Health > 0 then
+							hum.Health = 0
+						end
+					end
+				end
+			end
+		end)
+	end
+end
+
+local function getEquippedGunTool()
+	local char = LocalPlayer.Character
+	if not char then return nil end
+	for _, tool in ipairs(char:GetChildren()) do
+		if tool:IsA("Tool") and tool:FindFirstChild("Ammo") then
+			return tool
+		end
+	end
+	return nil
+end
+
+local function startRapidFireLoop()
+	if RapidFireFiring or not RapidFireEnabled then return end
+	local gun = getEquippedGunTool()
+	if not gun then return end
+	RapidFireFiring = true
+	task.spawn(function()
+		while RapidFireEnabled and RapidFireFiring do
+			local activeGun = getEquippedGunTool()
+			if not activeGun then break end
+			pcall(function() activeGun:Activate() end)
+			task.wait(math.max(0.005, RapidFireDelay))
+		end
+		RapidFireFiring = false
+	end)
+end
+
+local function stopRapidFireLoop()
+	RapidFireFiring = false
+end
+
+local function isFireInputType(inputType)
+	return inputType == Enum.UserInputType.MouseButton1 or inputType == Enum.UserInputType.Touch
+end
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if gameProcessed then return end
+	if isFireInputType(input.UserInputType) and RapidFireEnabled then
+		startRapidFireLoop()
+	end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+	if isFireInputType(input.UserInputType) then
+		stopRapidFireLoop()
+	end
+end)
+
+if type(hookfunction) == "function" then
+	pcall(function()
+		local oldRandom
+		oldRandom = hookfunction(math.random, function(...)
+			local args = { ... }
+			if type(checkcaller) == "function" and checkcaller() then
+				return oldRandom(...)
+			end
+			if (#args == 0)
+				or (args[1] == -0.05 and args[2] == 0.05)
+				or (args[1] == -0.1)
+				or (args[1] == -0.05) then
+				if NoSpreadEnabled then
+					return oldRandom(...) * (NoSpreadAmount / 100)
+				end
+				return oldRandom(...)
+			end
+			return oldRandom(...)
+		end)
+	end)
+end
+
 local function getMoveDirection(hum)
 	if not hum then return Vector3.zero end
 	local dir = hum.MoveDirection
@@ -1550,6 +1919,16 @@ HitboxBox:AddSlider("HitboxSizeSlider", {
 	Max = 40,
 	Rounding = 1,
 	Callback = function(v) HitboxSize = v end,
+})
+
+HitboxBox:AddSlider("HitboxRefreshSlider", {
+	Text = "Hitbox Refresh Time",
+	Default = 5,
+	Min = 0.5,
+	Max = 15,
+	Rounding = 1,
+	Suffix = "s",
+	Callback = function(v) HitboxRefreshTime = v end,
 })
 
 HitboxBox:AddSlider("HitboxTransparencySlider", {
@@ -2090,6 +2469,65 @@ SpeedBox:AddToggle("NoFogToggle", {
 	end,
 })
 
+SpeedBox:AddToggle("AintVoidToggle", {
+	Text = "ain't void",
+	Default = false,
+	Callback = function(v)
+		applyNoVoidState(v)
+	end,
+})
+
+SpeedBox:AddToggle("AintStompToggle", {
+	Text = "ain't stomp",
+	Default = false,
+	Callback = function(v)
+		setAntiStompState(v)
+	end,
+})
+
+local GunModBox = Tabs.Mic:AddLeftGroupbox("Gun Mods")
+
+GunModBox:AddToggle("RapidFireToggle", {
+	Text = "Rapid Fire (Mobile / Touch)",
+	Default = false,
+	Callback = function(v)
+		RapidFireEnabled = v
+		if not v then stopRapidFireLoop() end
+	end,
+})
+
+GunModBox:AddSlider("RapidFireDelaySlider", {
+	Text = "Rapid Fire Delay",
+	Default = 0.01,
+	Min = 0.005,
+	Max = 0.25,
+	Rounding = 3,
+	Suffix = "s",
+	Callback = function(v)
+		RapidFireDelay = v
+	end,
+})
+
+GunModBox:AddToggle("NoSpreadToggle", {
+	Text = "No Spread",
+	Default = false,
+	Callback = function(v)
+		NoSpreadEnabled = v
+	end,
+})
+
+GunModBox:AddSlider("NoSpreadAmountSlider", {
+	Text = "Spread Scale % (0 = None)",
+	Default = 100,
+	Min = 0,
+	Max = 100,
+	Rounding = 0,
+	Suffix = "%",
+	Callback = function(v)
+		NoSpreadAmount = v
+	end,
+})
+
 local function getPlayerNames(includeSelf)
 	local list = {}
 	for _, plr in ipairs(Players:GetPlayers()) do
@@ -2196,6 +2634,7 @@ local removingConn = Players.PlayerRemoving:Connect(function(plr)
 	task.defer(function() syncPlayerList(nil) end)
 end)
 
+local hitboxRefreshClock = 0
 local steppedConn = RunService.Stepped:Connect(function()
 	stepNoclip()
 	enforceHitboxNoCollide()
@@ -2204,6 +2643,16 @@ end)
 local heartbeatConn = RunService.Heartbeat:Connect(function(dt)
 	stepFly(dt)
 	stepSpeed(dt)
+
+	if HitboxEnabled then
+		hitboxRefreshClock += dt
+		if hitboxRefreshClock >= math.max(0.1, HitboxRefreshTime) then
+			hitboxRefreshClock = 0
+			updateHitboxes()
+		end
+	else
+		hitboxRefreshClock = 0
+	end
 
 	if NoFogEnabled then
 		Lighting.FogStart = 1e6
@@ -2335,6 +2784,11 @@ Library:OnUnload(function()
 	setSpeedState(false)
 	setNoclipState(false)
 	applyNoFogState(false)
+	applyNoVoidState(false)
+	setAntiStompState(false)
+	RapidFireEnabled = false
+	stopRapidFireLoop()
+	NoSpreadEnabled = false
 	setSpectateTarget(nil)
 	if addedConn then addedConn:Disconnect() end
 	if removingConn then removingConn:Disconnect() end
