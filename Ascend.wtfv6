@@ -419,38 +419,64 @@ local MATERIAL_MAP = {
 	Slate = Enum.Material.Slate,
 }
 
-local function restoreHitboxPart(part, saved)
-	if not part or not part.Parent or not part:IsA("BasePart") then return end
-	pcall(function()
-		part.Size = saved.Size
-		part.Transparency = saved.Transparency
-		part.Material = saved.Material
-		part.Color = saved.Color
-		if type(saved.CanCollide) == "boolean" then
-			part.CanCollide = saved.CanCollide
-		end
-		if type(saved.Massless) == "boolean" then
-			part.Massless = saved.Massless
-		end
-	end)
+local function removeHitboxProxy(entry)
+	if not entry then return end
+	if entry.Weld then
+		pcall(function() entry.Weld:Destroy() end)
+	end
+	if entry.Box then
+		pcall(function() entry.Box:Destroy() end)
+	end
 end
 
 local function restoreAllHitboxes()
-	for part, saved in pairs(HitboxPartCache) do
-		restoreHitboxPart(part, saved)
-		HitboxPartCache[part] = nil
+	for targetPart, entry in pairs(HitboxPartCache) do
+		removeHitboxProxy(entry)
+		HitboxPartCache[targetPart] = nil
 	end
 end
 
 local function enforceHitboxNoCollide()
 	if not HitboxEnabled then return end
-	for part, _ in pairs(HitboxPartCache) do
-		if part and part.Parent and part:IsA("BasePart") then
-			if part.CanCollide then
-				part.CanCollide = false
+	for targetPart, entry in pairs(HitboxPartCache) do
+		if entry and entry.Box and entry.Box.Parent then
+			if entry.Box.CanCollide then
+				entry.Box.CanCollide = false
 			end
+			if not entry.Box.Massless then
+				entry.Box.Massless = true
+			end
+		else
+			HitboxPartCache[targetPart] = nil
 		end
 	end
+end
+
+local function createHitboxProxy(targetPart)
+	local proxy = Instance.new("Part")
+	proxy.Name = "HitboxProxy"
+	proxy.Size = Vector3.new(HitboxSizeX, HitboxSizeY, HitboxSizeZ)
+	proxy.CFrame = targetPart.CFrame
+	proxy.Transparency = HitboxTransparency
+	proxy.Material = MATERIAL_MAP[HitboxMaterialName] or Enum.Material.ForceField
+	proxy.Color = HitboxRainbow and getRainbowColor(0.2) or HitboxColor
+	proxy.CanCollide = false
+	proxy.CanTouch = true
+	proxy.CanQuery = true
+	proxy.Massless = true
+	proxy.Anchored = false
+	proxy.Parent = targetPart.Parent
+
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = targetPart
+	weld.Part1 = proxy
+	weld.Parent = proxy
+
+	return {
+		Part = targetPart,
+		Box = proxy,
+		Weld = weld,
+	}
 end
 
 local function updateHitboxes()
@@ -471,31 +497,28 @@ local function updateHitboxes()
 			local part = resolveAimPart(plr.Character, HitboxTargetPart)
 			if part and part:IsA("BasePart") then
 				activeParts[part] = true
-				if not HitboxPartCache[part] then
-					HitboxPartCache[part] = {
-						Size = part.Size,
-						Transparency = part.Transparency,
-						Material = part.Material,
-						Color = part.Color,
-						CanCollide = part.CanCollide,
-						Massless = part.Massless,
-					}
+				local entry = HitboxPartCache[part]
+				if not entry or not entry.Box or not entry.Box.Parent or not entry.Weld or not entry.Weld.Parent then
+					if entry then removeHitboxProxy(entry) end
+					entry = createHitboxProxy(part)
+					HitboxPartCache[part] = entry
 				end
+
 				pcall(function()
-					part.CanCollide = false
-					part.Massless = true
-					part.Size = targetSize
-					part.Transparency = HitboxTransparency
-					part.Material = targetMat
-					part.Color = targetColor
+					entry.Box.Size = targetSize
+					entry.Box.Transparency = HitboxTransparency
+					entry.Box.Material = targetMat
+					entry.Box.Color = targetColor
+					entry.Box.CanCollide = false
+					entry.Box.Massless = true
 				end)
 			end
 		end
 	end
 
-	for part, saved in pairs(HitboxPartCache) do
-		if not activeParts[part] then
-			restoreHitboxPart(part, saved)
+	for part, entry in pairs(HitboxPartCache) do
+		if not activeParts[part] or not part.Parent then
+			removeHitboxProxy(entry)
 			HitboxPartCache[part] = nil
 		end
 	end
