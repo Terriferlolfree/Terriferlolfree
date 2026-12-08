@@ -337,6 +337,7 @@ local function getClosestTargetToCenter()
 	local viewportSize = Camera.ViewportSize
 	local origin = Vector2.new(viewportSize.X * 0.5, viewportSize.Y * 0.5)
 	local bestPlr, bestDist = nil, math.huge
+
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if isPlayerTargetable(plr) then
 			local part = resolveAimPart(plr.Character, AimPartName)
@@ -402,7 +403,6 @@ local MATERIAL_MAP = {
 	Marble = Enum.Material.Marble,
 	Slate = Enum.Material.Slate,
 }
-
 local function removeHitboxProxy(entry)
 	if not entry then return end
 	if entry.Weld then
@@ -687,6 +687,7 @@ local function formatEspPlayerName(player)
 	end
 	return player.Name
 end
+
 local function clearCharacterEsp(data)
 	if not data then return end
 	if data.Connections then
@@ -804,7 +805,6 @@ local function attachCharacterEsp(player, data, char)
 	hg.Offset = Vector2.new(0, -1)
 	hg.Parent = bar
 	table.insert(data.Tweens, loopTween(hg, HP_SPEED, { Offset = Vector2.new(0, 1) }))
-
 	local function updateHP()
 		local pct = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
 		bar.Size = UDim2.fromScale(1, pct)
@@ -1010,6 +1010,7 @@ local function updateBillboardEsp()
 						or EspTextColor
 				end
 			end
+
 			if data.ToolLabel then
 				data.ToolLabel.Visible = EspShowTool
 				data.ToolLabel.TextColor3 = rainbowAccent or EspToolColor
@@ -1146,7 +1147,6 @@ local function attachOwnerTag(char)
 	OwnerHumConn = hum.Died:Connect(syncOwnerTagVisuals)
 	syncOwnerTagVisuals()
 end
-
 OwnerCharConn = LocalPlayer.CharacterAdded:Connect(function(char)
 	local hum = char:WaitForChild("Humanoid", 10)
 	if hum and hum.WalkSpeed > 0 and not SpeedActive then
@@ -1326,6 +1326,7 @@ local function applyNoVoidState(enabled)
 		end)
 	end
 end
+
 local function setAntiStompState(enabled)
 	AntiStompEnabled = enabled
 	if AntiStompLoop then
@@ -1548,7 +1549,6 @@ CombatBox:AddToggle("FloatingButtonToggle", {
 		if not v then setCamlockState(false) end
 	end,
 })
-
 CombatBox:AddToggle("DeathCheckToggle", {
 	Text = "Death Check",
 	Default = true,
@@ -1695,6 +1695,7 @@ TriggerBox:AddToggle("TriggerFloatingToggle", {
 		if not v and TriggerMode == "Toggle" then setTriggerBotArmed(false) end
 	end,
 })
+
 TriggerBox:AddDropdown("TriggerModeDropdown", {
 	Values = { "Always", "Toggle", "Hold" },
 	Default = 1,
@@ -2038,7 +2039,6 @@ OwnerTagBox:AddLabel("Gradient Mid"):AddColorPicker("OwnerTagGradMidPicker", {
 		syncOwnerTagVisuals()
 	end,
 })
-
 OwnerTagBox:AddLabel("Gradient End"):AddColorPicker("OwnerTagGradEndPicker", {
 	Default = OwnerTagGradEnd,
 	Title = "Owner Tag Gradient End",
@@ -2130,6 +2130,7 @@ OwnerTagBox:AddSlider("OwnerTagSpeedSlider", {
 		syncOwnerTagVisuals()
 	end,
 })
+
 -- MIC & SETTINGS CONTROLS
 local FlyBox = Tabs.Mic:AddLeftGroupbox("Fly & Noclip")
 
