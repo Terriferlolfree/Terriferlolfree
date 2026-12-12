@@ -1,0 +1,138 @@
+-- Prison Life Client Script (Wallbang Hit-Registration Fix)
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+
+local LocalPlayer = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
+
+local WallbangController = {
+    Enabled = true,
+    TargetPartName = "Head", -- "Head" or "HumanoidRootPart"
+    MaxDistance = 500,
+    TeamCheck = true,
+    ShowTracer = true,
+}
+
+local function getShootEvent()
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes") or ReplicatedStorage:FindFirstChild("Events")
+    if remotes then
+        return remotes:FindFirstChild("ShootEvent") or remotes:FindFirstChild("FireWeapon")
+    end
+    return ReplicatedStorage:FindFirstChild("ShootEvent", true)
+end
+
+local function isValidTarget(player)
+    if not player or player == LocalPlayer then
+        return false
+    end
+    if WallbangController.TeamCheck and LocalPlayer.Team and player.Team == LocalPlayer.Team then
+        return false
+    end
+    local character = player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    if not character or not humanoid or humanoid.Health <= 0 then
+        return false
+    end
+    local part = character:FindFirstChild(WallbangController.TargetPartName) or character:FindFirstChild("HumanoidRootPart")
+    return part ~= nil, part
+end
+
+local function getClosestTargetPart()
+    local bestPart = nil
+    local shortestDist = math.huge
+    local mousePos = UserInputService:GetMouseLocation()
+    local origin = Camera.CFrame.Position
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        local valid, part = isValidTarget(player)
+        if valid and part then
+            local worldDist = (part.Position - origin).Magnitude
+            if worldDist <= WallbangController.MaxDistance then
+                local screenPos, onScreen = Camera:WorldToViewportPoint(part.Position)
+                if onScreen then
+                    local screenDist = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
+                    if screenDist < shortestDist then
+                        shortestDist = screenDist
+                        bestPart = part
+                    end
+                end
+            end
+        end
+    end
+
+    return bestPart
+end
+
+local function createTracer(startPos, endPos)
+    if not WallbangController.ShowTracer then
+        return
+    end
+    local distance = (endPos - startPos).Magnitude
+    if distance <= 0 then
+        return
+    end
+
+    local beamPart = Instance.new("Part")
+    beamPart.Anchored = true
+    beamPart.CanCollide = false
+    beamPart.Material = Enum.Material.Neon
+    beamPart.Color = Color3.fromRGB(126, 126, 250)
+    beamPart.Size = Vector3.new(0.08, 0.08, distance)
+    beamPart.CFrame = CFrame.lookAt(startPos, endPos) * CFrame.new(0, 0, -distance / 2)
+    beamPart.Parent = Workspace
+
+    task.delay(0.15, function()
+        if beamPart and beamPart.Parent then
+            beamPart:Destroy()
+        end
+    end)
+end
+
+local function fireWallbangShot()
+    if not WallbangController.Enabled then
+        return
+    end
+
+    local targetPart = getClosestTargetPart()
+    if not targetPart then
+        return
+    end
+
+    local character = LocalPlayer.Character
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    local origin = root and root.Position or Camera.CFrame.Position
+    local hitPosition = targetPart.Position
+    local direction = (hitPosition - origin).Unit
+    local normal = -direction
+
+    createTracer(origin, hitPosition)
+
+    local shootEvent = getShootEvent()
+    if shootEvent and shootEvent:IsA("RemoteEvent") then
+        local payload = {
+            {
+                Hit = targetPart,
+                Cframe = targetPart.CFrame,
+                RayObject = Ray.new(origin, direction * (hitPosition - origin).Magnitude),
+                Distance = (hitPosition - origin).Magnitude,
+                Position = hitPosition,
+                Normal = normal,
+            }
+        }
+        shootEvent:FireServer(payload)
+    end
+end
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then
+        return
+    end
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        fireWallbangShot()
+    end
+end)
+
+return WallbangController
