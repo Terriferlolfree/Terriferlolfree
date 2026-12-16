@@ -1,0 +1,1552 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+local Lighting = game:GetService("Lighting")
+
+local LocalPlayer = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
+
+local URL = "https://raw.githubusercontent.com/Terriferlolfree/Terriferlolfree/refs/heads/main/test-branch-mobile-v2-fixed.lua.txt"
+local Library = loadstring(game:HttpGet(URL))()
+local Options = getgenv().Options
+
+local Window = Library:CreateWindow({
+	Title = "Ascend.wtf", Center = true, AutoShow = true, Resizable = true, TabPadding = 10,
+})
+local Tabs = {
+	Combat = Window:AddTab("Combat"), Visuals = Window:AddTab("Visuals"),
+	Movement = Window:AddTab("Movement"), Settings = Window:AddTab("Settings"),
+}
+
+local WHITE = Color3.fromRGB(255, 255, 255)
+local RED_WHITELIST = Color3.fromRGB(255, 85, 95)
+local SOFT_WHITE = Color3.fromRGB(220, 224, 235)
+local SOFT_GREEN = Color3.fromRGB(145, 245, 175)
+local DEFAULT_ACCENT = Color3.fromRGB(126, 126, 250)
+
+local function formatDisplayAndUser(player)
+	if not player then return "" end
+	if player.DisplayName and player.DisplayName ~= "" and player.DisplayName ~= player.Name then
+		return string.format("%s (@%s)", player.DisplayName, player.Name)
+	end
+	return string.format("%s (@%s)", player.Name, player.Name)
+end
+
+local function getCamera()
+	local cam = Workspace.CurrentCamera
+	if not cam or not cam:IsA("Camera") then
+		cam = Workspace:FindFirstChildOfClass("Camera")
+	end
+	return cam
+end
+
+local function applyUiAccentColor(color)
+	if typeof(color) ~= "Color3" then return end
+	pcall(function()
+		if Library.AccentColor ~= nil then Library.AccentColor = color end
+		if Library.FontColor ~= nil then Library.FontColor = Library.FontColor end
+		if Library.Scheme then
+			if Library.Scheme.AccentColor then Library.Scheme.AccentColor = color end
+			if Library.Scheme.Accent then Library.Scheme.Accent = color end
+		end
+		if Library.UpdateColorsUsingRegistry then
+			Library:UpdateColorsUsingRegistry()
+		end
+	end)
+	local targets = {
+		LocalPlayer:FindFirstChildWhichIsA("PlayerGui"),
+		game:GetService("CoreGui"),
+	}
+	for _, container in ipairs(targets) do
+		if container then
+			for _, desc in ipairs(container:GetDescendants()) do
+				if desc:IsA("GuiObject") and not desc:IsDescendantOf(LocalPlayer:WaitForChild("PlayerGui"):FindFirstChild("CamlockFloatingGui") or Instance.new("Folder")) then
+					local c = desc:IsA("TextButton") and desc.BackgroundColor3 or (desc:IsA("Frame") and desc.BackgroundColor3 or nil)
+					if c then
+						local r, g, b = math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5)
+						if (b > 160 and r < 165 and g < 165) or (r == 126 and g == 126 and b == 250) then
+							pcall(function() desc.BackgroundColor3 = color end)
+						end
+					end
+					if desc:IsA("UIStroke") then
+						local sc = desc.Color
+						local sr, sg, sb = math.floor(sc.R * 255 + 0.5), math.floor(sc.G * 255 + 0.5), math.floor(sc.B * 255 + 0.5)
+						if (sb > 160 and sr < 165 and sg < 165) or (sr == 126 and sg == 126 and sb == 250) then
+							pcall(function() desc.Color = color end)
+						end
+					end
+				end
+			end
+		end
+	end
+end
+
+local function makeDraggable(guiObject)
+	local dragging = false
+	local dragInput = nil
+	local dragStart = nil
+	local startPos = nil
+
+	local function update(input)
+		local delta = input.Position - dragStart
+		if delta.Magnitude > 2 then
+			guiObject:SetAttribute("WasDragged", true)
+		end
+		guiObject.Position = UDim2.new(
+			startPos.X.Scale,
+			startPos.X.Offset + delta.X,
+			startPos.Y.Scale,
+			startPos.Y.Offset + delta.Y
+		)
+	end
+
+	guiObject.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = guiObject.Position
+			guiObject:SetAttribute("WasDragged", false)
+
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+					task.delay(0.05, function()
+						if guiObject and guiObject.Parent then
+							guiObject:SetAttribute("WasDragged", false)
+						end
+					end)
+				end
+			end)
+		end
+	end)
+
+	guiObject.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			dragInput = input
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if input == dragInput and dragging then
+			update(input)
+		end
+	end)
+end
+
+local function createFloatingButton(guiName, btnName, letter, yScale)
+	local screenGui = Instance.new("ScreenGui")
+	screenGui.Name, screenGui.ResetOnSpawn, screenGui.IgnoreGuiInset, screenGui.Enabled = guiName, false, true, false
+	screenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+	local button = Instance.new("TextButton")
+	button.Name, button.Size, button.Position = btnName, UDim2.new(0, 52, 0, 52), UDim2.new(0.85, 0, yScale, 0)
+	button.BackgroundTransparency, button.Text, button.TextColor3 = 1, letter, SOFT_WHITE
+	button.TextStrokeTransparency, button.TextScaled, button.Font, button.Active = 0.2, true, Enum.Font.GothamBold, true
+	button.Parent = screenGui
+	makeDraggable(button)
+	return screenGui, button
+end
+
+local CamlockFloatingGui, CamlockFloatingBtn = createFloatingButton("CamlockFloatingGui", "AButton", "A", 0.35)
+local FlyFloatingGui, FlyFloatingBtn = createFloatingButton("FlyFloatingGui", "FButton", "F", 0.47)
+local SpeedFloatingGui, SpeedFloatingBtn = createFloatingButton("SpeedFloatingGui", "SButton", "S", 0.59)
+local NoclipFloatingGui, NoclipFloatingBtn = createFloatingButton("NoclipFloatingGui", "NButton", "N", 0.71)
+
+local WhitelistedUserIds = {}
+local SelectedPlayer = nil
+local PlayerListRows = {}
+local rebuildPlayerListUI = nil
+local enforceWhitelistOnSystems = nil
+
+local function hasAnyWhitelistedPlayers()
+	for uid, flag in pairs(WhitelistedUserIds) do
+		if flag == true and tonumber(uid) ~= nil then
+			return true
+		end
+	end
+	return false
+end
+
+local function isPlayerWhitelisted(plr)
+	if not plr or plr == LocalPlayer then return false end
+	local uid = tonumber(plr.UserId)
+	return uid ~= nil and WhitelistedUserIds[uid] == true
+end
+
+local function isPresentPlayer(plr)
+	return plr ~= nil and plr ~= LocalPlayer and plr.Parent ~= nil
+end
+
+local function isValidCombatTarget(plr)
+	if not isPresentPlayer(plr) then return false end
+	if not hasAnyWhitelistedPlayers() then
+		return true
+	end
+	return isPlayerWhitelisted(plr)
+end
+
+local HIT_PARTS = { "Head", "HumanoidRootPart", "UpperTorso", "Torso", "LowerTorso" }
+local PART_FALLBACKS = {
+	Head = { "Head" },
+	HumanoidRootPart = { "HumanoidRootPart", "Torso", "UpperTorso" },
+	UpperTorso = { "UpperTorso", "Torso", "HumanoidRootPart" },
+	Torso = { "Torso", "UpperTorso", "HumanoidRootPart" },
+	LowerTorso = { "LowerTorso", "Torso", "HumanoidRootPart" },
+}
+
+local function isPlayerDownOrDead(character)
+	if not character then return true end
+	local hum = character:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 1 or hum:GetState() == Enum.HumanoidStateType.Dead then
+		return true
+	end
+	local bodyEffects = character:FindFirstChild("BodyEffects")
+	local ko = bodyEffects and (bodyEffects:FindFirstChild("K.O") or bodyEffects:FindFirstChild("KO"))
+	if ko and ko:IsA("BoolValue") and ko.Value then
+		return true
+	end
+	return false
+end
+
+local function isAlive(character)
+	return not isPlayerDownOrDead(character)
+end
+
+local function resolveHitPart(character, partName)
+	if not character then return nil end
+	local direct = character:FindFirstChild(partName)
+	if direct and direct:IsA("BasePart") then return direct end
+	local aliases = PART_FALLBACKS[partName]
+	if aliases then
+		for _, name in ipairs(aliases) do
+			local part = character:FindFirstChild(name)
+			if part and part:IsA("BasePart") then return part end
+		end
+	end
+	return character:FindFirstChild("HumanoidRootPart") or character:FindFirstChild("Head")
+end
+
+local function getHumanoidRootPart(character)
+	if not character then return nil end
+	local hrp = character:FindFirstChild("HumanoidRootPart")
+	if hrp and hrp:IsA("BasePart") then return hrp end
+	local torso = character:FindFirstChild("Torso") or character:FindFirstChild("UpperTorso")
+	return (torso and torso:IsA("BasePart")) and torso or nil
+end
+
+local LastVelocityByPart = setmetatable({}, { __mode = "k" })
+local SmoothedVelocityByPart = setmetatable({}, { __mode = "k" })
+local SmoothedAimPos = nil
+
+local function getPartVelocity(part, dt)
+	local rawVel = part.AssemblyLinearVelocity
+	if not rawVel or rawVel.Magnitude < 0.05 then
+		rawVel = part.Velocity
+	end
+	rawVel = rawVel or Vector3.zero
+	if rawVel.Magnitude > 220 then
+		rawVel = LastVelocityByPart[part] or Vector3.zero
+	end
+	LastVelocityByPart[part] = rawVel
+
+	local smoothVel = SmoothedVelocityByPart[part] or rawVel
+	local alpha = math.clamp((dt or 0.016) * 16, 0.15, 0.65)
+	smoothVel = smoothVel:Lerp(rawVel, alpha)
+	SmoothedVelocityByPart[part] = smoothVel
+	return smoothVel
+end
+
+local function getPredictedPosition(part, leadTime, dt)
+	if not part or not part:IsA("BasePart") then return nil end
+	local pos = part.Position
+	local pred = math.clamp(tonumber(leadTime) or 0, 0, 0.2)
+	if pred > 0 then
+		local vel = getPartVelocity(part, dt)
+		pos = pos + (vel * pred)
+	end
+	return pos
+end
+local CamlockActive = false
+local CamlockPartName = "Head"
+local CamlockSmoothness = 0.15
+local CamlockPrediction = 0.12
+local LockedTarget = nil
+
+local STRAFE_MODES = {
+	"Orbit",
+	"Reverse Orbit",
+	"Figure-8",
+	"Wave Hover",
+	"Underground",
+	"Random Snap",
+	"Random Dash",
+	"Chaotic Chaos",
+}
+
+local CamlockStrafeEnabled = false
+local CamlockStrafeMode = "Orbit"
+local CamlockStrafeRadius = 10
+local CamlockStrafeSpeed = 6
+local CamlockStrafeHeightOffset = 0
+local StrafeAngle = 0
+local StrafeElapsed = 0
+local RandomStrafeTimer = 0
+local RandomStrafeOffset = Vector3.zero
+local RandomSnapPoint = Vector3.zero
+local RandomDashStart = Vector3.zero
+local RandomDashGoal = Vector3.zero
+local RandomDashProgress = 1
+local RandomDashDuration = 0.22
+local ChaosSeedPhase = math.random() * 100
+local StrafeSavedCollisions = {}
+local StrafeSavedGravity = nil
+
+local function getClosestToCenter(partName)
+	local cam = getCamera()
+	if not cam then return nil end
+	local vp = cam.ViewportSize
+	local center = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
+	local bestPlayer, bestDist = nil, math.huge
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if isValidCombatTarget(plr) and plr.Character then
+			local part = resolveHitPart(plr.Character, partName or "Head")
+			if part then
+				local screenPos, onScreen = cam:WorldToViewportPoint(part.Position)
+				if onScreen and screenPos.Z > 0 then
+					local dist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+					if dist < bestDist then
+						bestDist = dist
+						bestPlayer = plr
+					end
+				end
+			end
+		end
+	end
+	return bestPlayer
+end
+
+local function restoreStrafeCharacterState()
+	for part, wasCollide in pairs(StrafeSavedCollisions) do
+		if part and part.Parent and part:IsA("BasePart") then
+			pcall(function() part.CanCollide = wasCollide end)
+		end
+		StrafeSavedCollisions[part] = nil
+	end
+	if StrafeSavedGravity ~= nil then
+		pcall(function() Workspace.Gravity = StrafeSavedGravity end)
+		StrafeSavedGravity = nil
+	end
+	StrafeElapsed = 0
+	RandomStrafeTimer = 0
+	RandomStrafeOffset = Vector3.zero
+	RandomDashProgress = 1
+end
+
+local function syncAFloatingButtonColor()
+	CamlockFloatingBtn.TextColor3 = CamlockActive and SOFT_GREEN or WHITE
+end
+
+local function setCamlockState(state, forcedTarget)
+	if state then
+		local chosen = forcedTarget or (isValidCombatTarget(LockedTarget) and LockedTarget) or getClosestToCenter(CamlockPartName)
+		if not chosen then
+			CamlockActive = false
+			LockedTarget = nil
+			SmoothedAimPos = nil
+			restoreStrafeCharacterState()
+			syncAFloatingButtonColor()
+			return
+		end
+		CamlockActive = true
+		LockedTarget = chosen
+		SmoothedAimPos = nil
+		RandomStrafeTimer = 0
+		RandomDashProgress = 1
+	else
+		CamlockActive = false
+		LockedTarget = nil
+		SmoothedAimPos = nil
+		restoreStrafeCharacterState()
+	end
+	syncAFloatingButtonColor()
+end
+
+CamlockFloatingBtn.MouseButton1Click:Connect(function()
+	if CamlockFloatingBtn:GetAttribute("WasDragged") then return end
+	setCamlockState(not CamlockActive)
+end)
+
+local function computeSnappySmoothAlpha(smoothness, frameDt)
+	local s = math.clamp(tonumber(smoothness) or 0.15, 0, 1)
+	if s >= 0.999 then
+		return 1
+	end
+	local rate = 3.5 + ((s ^ 1.85) * 116.5)
+	return math.clamp(1 - math.exp(-rate * frameDt), 0.04, 1)
+end
+
+local function stepCamlock(dt)
+	if not CamlockActive then
+		return
+	end
+	if not isValidCombatTarget(LockedTarget) then
+		LockedTarget = getClosestToCenter(CamlockPartName)
+		SmoothedAimPos = nil
+		if not LockedTarget then
+			setCamlockState(false)
+			return
+		end
+	end
+	local cam = getCamera()
+	if not cam or not LockedTarget.Character then return end
+
+	local targetPart = (CamlockPartName == "Head" and LockedTarget.Character:FindFirstChild("Head"))
+		or resolveHitPart(LockedTarget.Character, CamlockPartName)
+	local rawAimPos = getPredictedPosition(targetPart, CamlockPrediction, dt)
+	if not rawAimPos then return end
+
+	local frameDt = math.clamp(dt or 0.016, 0.001, 0.05)
+	local smoothVal = math.clamp(tonumber(CamlockSmoothness) or 0.15, 0, 1)
+
+	-- Smoothness = 1: instant hard lock straight onto target part
+	if smoothVal >= 0.999 then
+		SmoothedAimPos = rawAimPos
+		cam.CFrame = CFrame.lookAt(cam.CFrame.Position, rawAimPos)
+		return
+	end
+
+	if not SmoothedAimPos then
+		SmoothedAimPos = rawAimPos
+	else
+		local posAlpha = math.clamp(frameDt * 65, 0.45, 1)
+		SmoothedAimPos = SmoothedAimPos:Lerp(rawAimPos, posAlpha)
+	end
+
+	local desiredCFrame = CFrame.lookAt(cam.CFrame.Position, SmoothedAimPos)
+	local rotAlpha = computeSnappySmoothAlpha(smoothVal, frameDt)
+	if rotAlpha >= 1 then
+		cam.CFrame = desiredCFrame
+	else
+		cam.CFrame = cam.CFrame:Lerp(desiredCFrame, rotAlpha)
+	end
+end
+
+local function randomXZOffset(radius)
+	local angle = math.random() * math.pi * 2
+	local dist = radius * math.sqrt(math.random())
+	return Vector3.new(math.cos(angle) * dist, 0, math.sin(angle) * dist)
+end
+
+local function stepCamlockStrafe(dt)
+	if not CamlockStrafeEnabled or not CamlockActive or not isValidCombatTarget(LockedTarget) then
+		restoreStrafeCharacterState()
+		return
+	end
+	local char = LocalPlayer.Character
+	local root = char and getHumanoidRootPart(char)
+	local tRoot = LockedTarget.Character and getHumanoidRootPart(LockedTarget.Character)
+	if not root or not tRoot then return end
+
+	if StrafeSavedGravity == nil then
+		StrafeSavedGravity = Workspace.Gravity
+	end
+	pcall(function() Workspace.Gravity = 0 end)
+
+	for _, part in ipairs(char:GetDescendants()) do
+		if part:IsA("BasePart") then
+			if StrafeSavedCollisions[part] == nil then StrafeSavedCollisions[part] = part.CanCollide end
+			if part.CanCollide then pcall(function() part.CanCollide = false end) end
+		end
+	end
+
+	local stepDt = dt or 0.016
+	local radius = math.clamp(tonumber(CamlockStrafeRadius) or 10, 1, 80)
+	local speed = math.clamp(tonumber(CamlockStrafeSpeed) or 6, 0.2, 40)
+	local yOff = tonumber(CamlockStrafeHeightOffset) or 0
+	StrafeElapsed = StrafeElapsed + stepDt
+	StrafeAngle = (StrafeAngle + (speed * stepDt)) % (math.pi * 2)
+
+	local center = tRoot.Position
+	local desiredPos = center + Vector3.new(0, yOff, 0)
+
+	if CamlockStrafeMode == "Orbit" then
+		desiredPos = center + Vector3.new(math.cos(StrafeAngle) * radius, yOff, math.sin(StrafeAngle) * radius)
+	elseif CamlockStrafeMode == "Reverse Orbit" then
+		local rev = -StrafeAngle
+		desiredPos = center + Vector3.new(math.cos(rev) * radius, yOff, math.sin(rev) * radius)
+	elseif CamlockStrafeMode == "Figure-8" then
+		local t = StrafeAngle
+		local x = math.sin(t) * radius
+		local z = (math.sin(2 * t) * 0.5) * radius
+		desiredPos = center + Vector3.new(x, yOff, z)
+	elseif CamlockStrafeMode == "Wave Hover" then
+		local waveY = yOff + math.sin(StrafeElapsed * (speed * 0.7)) * 3.5
+		desiredPos = center + Vector3.new(math.cos(StrafeAngle) * radius, waveY, math.sin(StrafeAngle) * radius)
+	elseif CamlockStrafeMode == "Underground" then
+		local subRadius = math.min(radius, 7)
+		local subY = -math.abs(yOff) - 6.5
+		desiredPos = center + Vector3.new(math.cos(StrafeAngle) * subRadius, subY, math.sin(StrafeAngle) * subRadius)
+	elseif CamlockStrafeMode == "Random Snap" then
+		RandomStrafeTimer = RandomStrafeTimer - stepDt
+		if RandomStrafeTimer <= 0 then
+			RandomStrafeTimer = math.clamp(0.32 / math.max(speed * 0.2, 0.35), 0.08, 0.45)
+			local xz = randomXZOffset(radius)
+			local yJitter = (math.random() - 0.5) * 4
+			RandomSnapPoint = xz + Vector3.new(0, yOff + yJitter, 0)
+		end
+		desiredPos = center + RandomSnapPoint
+	elseif CamlockStrafeMode == "Random Dash" then
+		if RandomDashProgress >= 1 then
+			RandomDashProgress = 0
+			RandomDashDuration = math.clamp(0.45 / math.max(speed * 0.25, 0.4), 0.12, 0.55)
+			RandomDashStart = root.Position - center
+			local xz = randomXZOffset(radius)
+			local yJitter = (math.random() - 0.5) * 3
+			RandomDashGoal = xz + Vector3.new(0, yOff + yJitter, 0)
+		else
+			RandomDashProgress = math.min(1, RandomDashProgress + (stepDt / math.max(RandomDashDuration, 0.05)))
+		end
+		local ease = 1 - ((1 - RandomDashProgress) ^ 2)
+		desiredPos = center + RandomDashStart:Lerp(RandomDashGoal, ease)
+	elseif CamlockStrafeMode == "Chaotic Chaos" then
+		RandomStrafeTimer = RandomStrafeTimer - stepDt
+		if RandomStrafeTimer <= 0 then
+			RandomStrafeTimer = 0.14
+			local xz = randomXZOffset(radius * 1.15)
+			local yChoice = (math.random() < 0.25) and (-5.5) or (yOff + (math.random() - 0.5) * 6)
+			RandomStrafeOffset = xz + Vector3.new(0, yChoice, 0)
+		end
+		local swirl = Vector3.new(
+			math.cos(StrafeAngle * 1.7 + ChaosSeedPhase) * (radius * 0.45),
+			math.sin(StrafeAngle * 2.3) * 2,
+			math.sin(StrafeAngle * 1.7 + ChaosSeedPhase) * (radius * 0.45)
+		)
+		desiredPos = center + RandomStrafeOffset:Lerp(swirl, 0.35)
+	end
+
+	pcall(function()
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+		root.CFrame = CFrame.lookAt(desiredPos, center + Vector3.new(0, 1, 0))
+	end)
+end
+local HitboxEnabled = false
+local HitboxSize = 10
+local HitboxTransparency = 0.65
+local HitboxColor = SOFT_GREEN
+local HitboxOutlineColor = SOFT_GREEN
+local HitboxPartCache = {}
+local HitboxOutlineCache = {}
+local CharacterDeathConns = setmetatable({}, { __mode = "k" })
+
+local function removeHitboxOutline(part)
+	local box = HitboxOutlineCache[part]
+	if box then
+		pcall(function() box:Destroy() end)
+		HitboxOutlineCache[part] = nil
+	end
+end
+
+local function ensureHitboxOutline(part)
+	local box = HitboxOutlineCache[part]
+	if not box or not box.Parent then
+		box = Instance.new("SelectionBox")
+		box.Name = "SkinnyHitboxOutline"
+		box.Adornee = part
+		box.SurfaceTransparency = 1
+		box.Transparency = 0
+		box.LineThickness = 0.004
+		box.Parent = part
+		HitboxOutlineCache[part] = box
+	end
+	box.Color3 = HitboxOutlineColor
+	box.LineThickness = 0.004
+end
+
+local function restoreHitboxPart(part, saved)
+	removeHitboxOutline(part)
+	if not part or not part.Parent or not part:IsA("BasePart") then return end
+	pcall(function()
+		part.Size = saved.Size
+		part.Transparency = saved.Transparency
+		part.Material = saved.Material
+		part.Color = saved.Color
+		part.CanCollide = saved.CanCollide
+	end)
+end
+
+local function clearPlayerHitbox(plr)
+	local char = plr and plr.Character
+	local part = char and getHumanoidRootPart(char)
+	if part and HitboxPartCache[part] then
+		restoreHitboxPart(part, HitboxPartCache[part])
+		HitboxPartCache[part] = nil
+	end
+end
+
+local function restoreAllHitboxes()
+	for part, saved in pairs(HitboxPartCache) do
+		restoreHitboxPart(part, saved)
+		HitboxPartCache[part] = nil
+	end
+	for part in pairs(HitboxOutlineCache) do
+		removeHitboxOutline(part)
+	end
+end
+
+local function watchCharacterLifecycle(plr, char)
+	if not plr or plr == LocalPlayer or not char then return end
+	local oldList = CharacterDeathConns[plr]
+	if oldList then
+		for _, conn in ipairs(oldList) do pcall(function() conn:Disconnect() end) end
+	end
+	local conns = {}
+	CharacterDeathConns[plr] = conns
+
+	local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5)
+	if hum then
+		table.insert(conns, hum.Died:Connect(function()
+			clearPlayerHitbox(plr)
+		end))
+		table.insert(conns, hum:GetPropertyChangedSignal("Health"):Connect(function()
+			if hum.Health <= 1 then
+				clearPlayerHitbox(plr)
+			end
+		end))
+	end
+
+	local bodyEffects = char:FindFirstChild("BodyEffects") or char:WaitForChild("BodyEffects", 5)
+	if bodyEffects then
+		for _, name in ipairs({ "K.O", "KO" }) do
+			local koVal = bodyEffects:FindFirstChild(name)
+			if koVal and koVal:IsA("BoolValue") then
+				table.insert(conns, koVal:GetPropertyChangedSignal("Value"):Connect(function()
+					if koVal.Value then
+						clearPlayerHitbox(plr)
+					end
+				end))
+			end
+		end
+	end
+end
+
+local function updateHitboxes()
+	if not HitboxEnabled then
+		if next(HitboxPartCache) ~= nil or next(HitboxOutlineCache) ~= nil then restoreAllHitboxes() end
+		return
+	end
+	local activeParts = {}
+	local sz = math.clamp(tonumber(HitboxSize) or 0, 0, 500)
+	local targetSize = Vector3.new(sz, sz, sz)
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if isValidCombatTarget(plr) and plr.Character then
+			if isAlive(plr.Character) then
+				local part = getHumanoidRootPart(plr.Character)
+				if part then
+					activeParts[part] = true
+					if not HitboxPartCache[part] then
+						HitboxPartCache[part] = {
+							Size = part.Size,
+							Transparency = part.Transparency,
+							Material = part.Material,
+							Color = part.Color,
+							CanCollide = part.CanCollide,
+						}
+					end
+					pcall(function()
+						part.Size = targetSize
+						part.Transparency = math.clamp(tonumber(HitboxTransparency) or 0.65, 0, 1)
+						part.Material = Enum.Material.ForceField
+						part.Color = HitboxColor
+						part.CanCollide = false
+					end)
+					ensureHitboxOutline(part)
+				end
+			else
+				clearPlayerHitbox(plr)
+			end
+		end
+	end
+	for part, saved in pairs(HitboxPartCache) do
+		if not activeParts[part] then
+			restoreHitboxPart(part, saved)
+			HitboxPartCache[part] = nil
+		end
+	end
+end
+
+local TriggerBotActive = false
+local TriggerDelay = 0.1
+local TriggerMaxDistance = 100
+local TriggerLastShot = 0
+local TriggerBlacklist = {}
+
+local function setTriggerBotState(state)
+	TriggerBotActive = state
+end
+
+local function isValidTriggerTarget(hitInstance, distanceStuds)
+	if not hitInstance then return false end
+	if distanceStuds and distanceStuds > math.clamp(tonumber(TriggerMaxDistance) or 100, 1, 500) then
+		return false
+	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if isValidCombatTarget(plr) and plr.Character then
+			if hitInstance == plr.Character or hitInstance:IsDescendantOf(plr.Character) then
+				if isPlayerDownOrDead(plr.Character) then return false end
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function isToolBlacklisted(tool)
+	for _, name in ipairs(TriggerBlacklist) do
+		if tool.Name == name then return true end
+	end
+	return false
+end
+
+local function getAimTargetRaycast()
+	local cam = getCamera()
+	if not cam then return nil, math.huge end
+	local vp = cam.ViewportSize
+	local maxDist = math.clamp(tonumber(TriggerMaxDistance) or 100, 1, 500)
+	local centerRay = cam:ViewportPointToRay(vp.X * 0.5, vp.Y * 0.5)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = LocalPlayer.Character and { LocalPlayer.Character } or {}
+	local result = Workspace:Raycast(centerRay.Origin, centerRay.Direction * maxDist, params)
+	if result and result.Instance then
+		return result.Instance, result.Distance
+	end
+	return nil, math.huge
+end
+
+local function stepTriggerBot()
+	if not TriggerBotActive then return end
+	local now = os.clock()
+	if (now - TriggerLastShot) < math.clamp(tonumber(TriggerDelay) or 0.1, 0, 1) then return end
+	local targetInst, dist = getAimTargetRaycast()
+	if targetInst and isValidTriggerTarget(targetInst, dist) then
+		local tool = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildWhichIsA("Tool")
+		if tool and not isToolBlacklisted(tool) then
+			TriggerLastShot = now
+			pcall(function() tool:Activate() end)
+		end
+	end
+end
+
+local FlyActive, FlyMethod, FlySpeedVal = false, "CFrame", 60
+local SpeedActive, SpeedMethod, SpeedVal = false, "CFrame", 16
+local WalkSpeedMultiplierState = { active = false, baseline = 16, applied = nil }
+local NoclipActive, NoclipCollideCache = false, {}
+local AntiVoidEnabled, SavedFallenPartsDestroyHeight = false, nil
+local AntiStompEnabled = false
+
+local function getMoveDirection(hum)
+	if not hum then return Vector3.zero end
+	local dir = hum.MoveDirection
+	return dir.Magnitude > 0.01 and dir.Unit or Vector3.zero
+end
+
+local function setFlyState(state)
+	FlyActive = state
+	FlyFloatingBtn.TextColor3 = FlyActive and SOFT_GREEN or SOFT_WHITE
+	local char = LocalPlayer.Character
+	local root = char and getHumanoidRootPart(char)
+	if root then
+		pcall(function()
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
+		end)
+	end
+end
+
+local function stepFly(dt)
+	if not FlyActive then return end
+	local char = LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local root = char and getHumanoidRootPart(char)
+	if not (char and hum and hum.Health > 0 and root) then return end
+
+	local cam = getCamera()
+	local moveDir = getMoveDirection(hum)
+	local vertical = 0
+	if UserInputService:IsKeyDown(Enum.KeyCode.Space) then vertical += 1 end
+	if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.C) then vertical -= 1 end
+
+	local flightVec = moveDir
+	if cam and moveDir.Magnitude > 0 then
+		local camLook = cam.CFrame.LookVector
+		local flatLook = Vector3.new(camLook.X, 0, camLook.Z)
+		local flatRight = Vector3.new(cam.CFrame.RightVector.X, 0, cam.CFrame.RightVector.Z)
+		local relZ = moveDir:Dot(flatLook.Magnitude > 0.001 and flatLook.Unit or Vector3.new(0, 0, -1))
+		local relX = moveDir:Dot(flatRight.Magnitude > 0.001 and flatRight.Unit or Vector3.new(1, 0, 0))
+		local worldDir = (cam.CFrame.LookVector * relZ) + (cam.CFrame.RightVector * relX)
+		if worldDir.Magnitude > 0.001 then flightVec = worldDir.Unit end
+	end
+	if vertical ~= 0 then
+		flightVec = flightVec + Vector3.new(0, vertical, 0)
+		if flightVec.Magnitude > 0.001 then flightVec = flightVec.Unit end
+	end
+
+	if FlyMethod == "Velocity" then
+		pcall(function() root.AssemblyLinearVelocity = flightVec * FlySpeedVal end)
+	else
+		pcall(function()
+			root.AssemblyLinearVelocity = Vector3.zero
+			if flightVec.Magnitude > 0.001 then
+				root.CFrame = root.CFrame + (flightVec * FlySpeedVal * dt)
+			end
+		end)
+	end
+end
+
+local function resetWalkSpeedMultiplier(hum)
+	local targetHum = hum or (LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid"))
+	if targetHum and WalkSpeedMultiplierState.applied ~= nil then
+		pcall(function()
+			targetHum.WalkSpeed = WalkSpeedMultiplierState.baseline
+		end)
+	end
+	WalkSpeedMultiplierState.active = false
+	WalkSpeedMultiplierState.applied = nil
+end
+
+local function applyWalkSpeedMultiplier(hum, desiredSpeed)
+	if not hum or hum.Health <= 0 then return end
+	if not WalkSpeedMultiplierState.active then
+		WalkSpeedMultiplierState.active = true
+		WalkSpeedMultiplierState.baseline = (hum.WalkSpeed > 0) and hum.WalkSpeed or 16
+	elseif hum.WalkSpeed ~= WalkSpeedMultiplierState.applied and hum.WalkSpeed > 0 then
+		WalkSpeedMultiplierState.baseline = hum.WalkSpeed
+	end
+
+	local ratio = math.max(0, tonumber(desiredSpeed) or 0) / 16
+	local computed = math.clamp(WalkSpeedMultiplierState.baseline * ratio, 0, 1000)
+	WalkSpeedMultiplierState.applied = computed
+	if math.abs(hum.WalkSpeed - computed) > 0.01 then
+		pcall(function() hum.WalkSpeed = computed end)
+	end
+end
+
+local function setSpeedState(state)
+	SpeedActive = state
+	SpeedFloatingBtn.TextColor3 = SpeedActive and SOFT_GREEN or SOFT_WHITE
+	if not SpeedActive then
+		resetWalkSpeedMultiplier()
+	end
+end
+
+local function stepSpeed(dt)
+	if not SpeedActive then return end
+	local char = LocalPlayer.Character
+	local root = char and getHumanoidRootPart(char)
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not char or not hum then return end
+	if SpeedMethod == "WalkSpeed Multiplier" then
+		applyWalkSpeedMultiplier(hum, SpeedVal)
+	else
+		resetWalkSpeedMultiplier(hum)
+		if root and hum.MoveDirection.Magnitude > 0.01 then
+			pcall(function() root.CFrame = root.CFrame + (hum.MoveDirection.Unit * math.max(0, SpeedVal) * dt) end)
+		end
+	end
+end
+
+local function restoreNoclipParts()
+	for part, wasCollide in pairs(NoclipCollideCache) do
+		if part and part.Parent and part:IsA("BasePart") then pcall(function() part.CanCollide = wasCollide end) end
+		NoclipCollideCache[part] = nil
+	end
+end
+
+local function setNoclipState(state)
+	NoclipActive = state
+	NoclipFloatingBtn.TextColor3 = NoclipActive and SOFT_GREEN or SOFT_WHITE
+	if not NoclipActive then restoreNoclipParts() end
+end
+
+local function stepNoclip()
+	if not NoclipActive then return end
+	local char = LocalPlayer.Character
+	if not char then return end
+	for _, part in ipairs(char:GetDescendants()) do
+		if part:IsA("BasePart") then
+			if NoclipCollideCache[part] == nil then NoclipCollideCache[part] = part.CanCollide end
+			if part.CanCollide then pcall(function() part.CanCollide = false end) end
+		end
+	end
+end
+
+local function applyAntiVoidState(state)
+	AntiVoidEnabled = state
+	if state then
+		if SavedFallenPartsDestroyHeight == nil then SavedFallenPartsDestroyHeight = Workspace.FallenPartsDestroyHeight end
+		Workspace.FallenPartsDestroyHeight = 0 / 0
+	elseif SavedFallenPartsDestroyHeight ~= nil then
+		Workspace.FallenPartsDestroyHeight, SavedFallenPartsDestroyHeight = SavedFallenPartsDestroyHeight, nil
+	end
+end
+
+local function stepAntiStomp()
+	if not AntiStompEnabled then return end
+	local char = LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local root = char and getHumanoidRootPart(char)
+	if hum and root and hum.Health > 0 and hum.Health <= 15 then
+		pcall(function()
+			hum:ChangeState(Enum.HumanoidStateType.Dead)
+			root.CFrame = root.CFrame + Vector3.new(0, 12, 0)
+		end)
+	end
+end
+local NAME_W, NAME_H = 90, 14
+local EspEnabled, EspUseTeamColor, EspNameDisplayMode = false, false, "Display (@User)"
+local EspTextSize, EspNameOffsetY, EspTextColor = 13, 3.6, SOFT_WHITE
+local EspHighlightTarget, EspTargetColor = true, SOFT_GREEN
+local BillboardEspPool = {}
+
+local function formatEspPlayerName(player)
+	if EspNameDisplayMode == "Display Only" then return player.DisplayName end
+	if EspNameDisplayMode == "Username Only" then return player.Name end
+	return formatDisplayAndUser(player)
+end
+
+local function clearCharacterEsp(data)
+	if not data then return end
+	for _, conn in ipairs(data.Connections or {}) do pcall(function() conn:Disconnect() end) end
+	data.Connections = {}
+	if data.NameGui then pcall(function() data.NameGui:Destroy() end) data.NameGui = nil end
+	data.NameLabel = nil
+end
+
+local function removeEspEntry(player)
+	local data = BillboardEspPool[player]
+	if not data then return end
+	clearCharacterEsp(data)
+	if data.CharConn then pcall(function() data.CharConn:Disconnect() end) data.CharConn = nil end
+	BillboardEspPool[player] = nil
+end
+
+local function attachCharacterEsp(player, data, char)
+	clearCharacterEsp(data)
+	if not char then return end
+	local hrp = char:WaitForChild("HumanoidRootPart", 10)
+	local hum = char:WaitForChild("Humanoid", 10)
+	if not hrp or not hum then return end
+	local old = hrp:FindFirstChild("ESPName")
+	if old then old:Destroy() end
+
+	local nameGui = Instance.new("BillboardGui")
+	nameGui.Name, nameGui.Adornee, nameGui.AlwaysOnTop = "ESPName", hrp, true
+	nameGui.StudsOffset, nameGui.Size, nameGui.ResetOnSpawn, nameGui.Enabled = Vector3.new(0, EspNameOffsetY, 0), UDim2.fromOffset(NAME_W, NAME_H), false, false
+	nameGui.Parent = hrp
+
+	local nameLabel = Instance.new("TextLabel")
+	nameLabel.Size, nameLabel.BackgroundTransparency = UDim2.fromScale(1, 1), 1
+	nameLabel.Text, nameLabel.Font, nameLabel.TextSize = formatEspPlayerName(player), Enum.Font.GothamBold, EspTextSize
+	nameLabel.TextColor3, nameLabel.TextStrokeTransparency, nameLabel.Parent = EspTextColor, 0.72, nameGui
+
+	table.insert(data.Connections, hum.Died:Connect(function() clearCharacterEsp(data) end))
+	data.NameGui, data.NameLabel = nameGui, nameLabel
+end
+
+local function createBillboardEspEntry(player)
+	if player == LocalPlayer or BillboardEspPool[player] then return BillboardEspPool[player] end
+	local data = { Player = player, Connections = {}, CharConn = nil }
+	BillboardEspPool[player] = data
+	data.CharConn = player.CharacterAdded:Connect(function(char) task.spawn(attachCharacterEsp, player, data, char) end)
+	if player.Character then task.spawn(attachCharacterEsp, player, data, player.Character) end
+	return data
+end
+
+local function updateBillboardEsp()
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and not BillboardEspPool[plr] then createBillboardEspEntry(plr) end
+	end
+	local lockedPlr = CamlockActive and LockedTarget or nil
+	local anyWhitelisted = hasAnyWhitelistedPlayers()
+	for plr, data in pairs(BillboardEspPool) do
+		local char = plr.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		local allowedByList = (not anyWhitelisted) or isPlayerWhitelisted(plr)
+		local show = EspEnabled and allowedByList and plr.Parent ~= nil and char ~= nil and hum ~= nil and hum.Health > 0
+		if data.NameGui then
+			data.NameGui.Enabled = show
+			data.NameGui.StudsOffset = Vector3.new(0, EspNameOffsetY, 0)
+		end
+		if show and data.NameLabel then
+			local isLocked = (lockedPlr == plr)
+			local teamColor = (EspUseTeamColor and plr.TeamColor) and plr.TeamColor.Color or nil
+			data.NameLabel.Text, data.NameLabel.TextSize = formatEspPlayerName(plr), EspTextSize
+			if EspHighlightTarget and isLocked then
+				data.NameLabel.TextColor3 = EspTargetColor
+			else
+				data.NameLabel.TextColor3 = teamColor or EspTextColor
+			end
+		end
+	end
+end
+
+enforceWhitelistOnSystems = function()
+	if LockedTarget and not isValidCombatTarget(LockedTarget) then
+		LockedTarget = getClosestToCenter(CamlockPartName)
+		SmoothedAimPos = nil
+		if not LockedTarget and CamlockActive then
+			setCamlockState(false)
+		end
+	elseif CamlockActive and hasAnyWhitelistedPlayers() and not isPlayerWhitelisted(LockedTarget) then
+		LockedTarget = getClosestToCenter(CamlockPartName)
+		SmoothedAimPos = nil
+	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and not isValidCombatTarget(plr) then
+			clearPlayerHitbox(plr)
+		end
+	end
+	updateBillboardEsp()
+end
+
+FlyFloatingBtn.MouseButton1Click:Connect(function()
+	if FlyFloatingBtn:GetAttribute("WasDragged") then return end
+	setFlyState(not FlyActive)
+end)
+SpeedFloatingBtn.MouseButton1Click:Connect(function()
+	if SpeedFloatingBtn:GetAttribute("WasDragged") then return end
+	setSpeedState(not SpeedActive)
+end)
+NoclipFloatingBtn.MouseButton1Click:Connect(function()
+	if NoclipFloatingBtn:GetAttribute("WasDragged") then return end
+	setNoclipState(not NoclipActive)
+end)
+LocalPlayer.CharacterAdded:Connect(function()
+	WalkSpeedMultiplierState.active = false
+	WalkSpeedMultiplierState.applied = nil
+	setFlyState(false)
+	restoreStrafeCharacterState()
+end)
+
+local CamlockBox = Tabs.Combat:AddLeftGroupbox("Camlock")
+local CamlockStrafeBox = Tabs.Combat:AddLeftGroupbox("Camlock Strafe")
+local HitboxBox = Tabs.Combat:AddRightGroupbox("Hitbox Expander")
+local TriggerBotBox = Tabs.Combat:AddRightGroupbox("Trigger Bot")
+local WhitelistBox = Tabs.Combat:AddRightGroupbox("Player List")
+
+local groupContainer = WhitelistBox.Container
+if not groupContainer then
+	for _, desc in ipairs(Tabs.Combat:GetDescendants()) do
+		if desc:IsA("Frame") or desc:IsA("ScrollingFrame") then
+			for _, lbl in ipairs(desc:GetDescendants()) do
+				if lbl:IsA("TextLabel") and lbl.Text == "Player List" then
+					groupContainer = lbl.Parent and lbl.Parent.Parent or desc
+					break
+				end
+			end
+		end
+		if groupContainer then break end
+	end
+end
+groupContainer = groupContainer or Tabs.Combat
+
+local PlayerListFrame = Instance.new("Frame")
+PlayerListFrame.Name = "PlayerListContainer"
+PlayerListFrame.Size = UDim2.new(1, 0, 0, 152)
+PlayerListFrame.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
+PlayerListFrame.BorderSizePixel = 0
+PlayerListFrame.ZIndex = 5
+PlayerListFrame.Parent = groupContainer
+
+local PlayerListCorner = Instance.new("UICorner")
+PlayerListCorner.CornerRadius = UDim.new(0, 4)
+PlayerListCorner.Parent = PlayerListFrame
+
+local PlayerListStroke = Instance.new("UIStroke")
+PlayerListStroke.Color = Color3.fromRGB(52, 52, 68)
+PlayerListStroke.Thickness = 1
+PlayerListStroke.Parent = PlayerListFrame
+
+local PlayerScroll = Instance.new("ScrollingFrame")
+PlayerScroll.Name = "PlayerScroll"
+PlayerScroll.Size = UDim2.new(1, -6, 1, -6)
+PlayerScroll.Position = UDim2.new(0, 3, 0, 3)
+PlayerScroll.BackgroundTransparency = 1
+PlayerScroll.ScrollBarThickness = 3
+PlayerScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+PlayerScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+PlayerScroll.ZIndex = 6
+PlayerScroll.Parent = PlayerListFrame
+
+local PlayerListLayout = Instance.new("UIListLayout")
+PlayerListLayout.Padding = UDim.new(0, 3)
+PlayerListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+PlayerListLayout.Parent = PlayerScroll
+
+local function syncPlayerListRowColors()
+	for plr, btn in pairs(PlayerListRows) do
+		if btn and btn.Parent then
+			local wl = isPlayerWhitelisted(plr)
+			local isSel = (SelectedPlayer == plr)
+			btn.TextColor3 = wl and RED_WHITELIST or WHITE
+			btn.BackgroundColor3 = isSel and Color3.fromRGB(40, 40, 54) or Color3.fromRGB(28, 28, 36)
+		end
+	end
+end
+
+local function togglePlayerWhitelist(plr)
+	if not isPresentPlayer(plr) then return end
+	SelectedPlayer = plr
+	local uid = tonumber(plr.UserId)
+	if uid then
+		if WhitelistedUserIds[uid] then
+			WhitelistedUserIds[uid] = nil
+		else
+			WhitelistedUserIds[uid] = true
+		end
+	end
+	syncPlayerListRowColors()
+	enforceWhitelistOnSystems()
+end
+
+rebuildPlayerListUI = function()
+	for _, child in ipairs(PlayerScroll:GetChildren()) do
+		if child:IsA("TextButton") or child:IsA("TextLabel") then
+			child:Destroy()
+		end
+	end
+	table.clear(PlayerListRows)
+
+	local list = {}
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer then
+			table.insert(list, plr)
+		end
+	end
+	table.sort(list, function(a, b)
+		return string.lower(a.Name) < string.lower(b.Name)
+	end)
+
+	if SelectedPlayer and not isPresentPlayer(SelectedPlayer) then
+		SelectedPlayer = nil
+	end
+
+	if #list == 0 then
+		local emptyLbl = Instance.new("TextLabel")
+		emptyLbl.Name = "EmptyPlayersLabel"
+		emptyLbl.Size = UDim2.new(1, -4, 0, 24)
+		emptyLbl.BackgroundTransparency = 1
+		emptyLbl.Text = "No other players in server"
+		emptyLbl.Font = Enum.Font.Gotham
+		emptyLbl.TextSize = 12
+		emptyLbl.TextColor3 = SOFT_WHITE
+		emptyLbl.ZIndex = 7
+		emptyLbl.Parent = PlayerScroll
+	else
+		for idx, plr in ipairs(list) do
+			local row = Instance.new("TextButton")
+			row.Name = "PlayerRow_" .. tostring(plr.UserId)
+			row.LayoutOrder = idx
+			row.Size = UDim2.new(1, -4, 0, 24)
+			row.BackgroundColor3 = (SelectedPlayer == plr) and Color3.fromRGB(40, 40, 54) or Color3.fromRGB(28, 28, 36)
+			row.BorderSizePixel = 0
+			row.Text = "  " .. formatDisplayAndUser(plr)
+			row.TextXAlignment = Enum.TextXAlignment.Left
+			row.Font = Enum.Font.GothamBold
+			row.TextSize = 12
+			row.TextColor3 = isPlayerWhitelisted(plr) and RED_WHITELIST or WHITE
+			row.ZIndex = 7
+			row.Parent = PlayerScroll
+
+			local rowCorner = Instance.new("UICorner")
+			rowCorner.CornerRadius = UDim.new(0, 4)
+			rowCorner.Parent = row
+
+			PlayerListRows[plr] = row
+			row.MouseButton1Click:Connect(function()
+				togglePlayerWhitelist(plr)
+			end)
+		end
+	end
+
+	enforceWhitelistOnSystems()
+end
+
+WhitelistBox:AddButton({
+	Text = "Toggle Whitelist Selected",
+	Func = function()
+		if isPresentPlayer(SelectedPlayer) then
+			togglePlayerWhitelist(SelectedPlayer)
+		end
+	end,
+})
+
+WhitelistBox:AddButton({
+	Text = "Clear Whitelist",
+	Func = function()
+		table.clear(WhitelistedUserIds)
+		syncPlayerListRowColors()
+		enforceWhitelistOnSystems()
+	end,
+})
+
+CamlockBox:AddToggle("CamlockFloatingToggle", {
+	Text = "Floating 'A' Button",
+	Default = false,
+	Callback = function(v)
+		CamlockFloatingGui.Enabled = v
+		if not v then
+			setCamlockState(false)
+		end
+	end,
+})
+CamlockBox:AddDropdown("CamlockHitPartDropdown", {
+	Values = HIT_PARTS,
+	Default = 1,
+	Multi = false,
+	Text = "Hit Part",
+	Callback = function(v) CamlockPartName = v end,
+})
+CamlockBox:AddSlider("CamlockSmoothnessSlider", {
+	Text = "Smoothness",
+	Default = 0.15,
+	Min = 0,
+	Max = 1,
+	Rounding = 2,
+	Callback = function(v) CamlockSmoothness = math.clamp(tonumber(v) or 0.15, 0, 1) end,
+})
+CamlockBox:AddSlider("CamlockPredictionSlider", {
+	Text = "Prediction",
+	Default = 0.12,
+	Min = 0,
+	Max = 0.20,
+	Rounding = 3,
+	Callback = function(v)
+		local num = tonumber(v)
+		if num then
+			CamlockPrediction = math.clamp(num, 0, 0.20)
+			SmoothedAimPos = nil
+		end
+	end,
+})
+
+CamlockStrafeBox:AddToggle("CamlockStrafeToggle", {
+	Text = "Enable Strafe",
+	Default = false,
+	Callback = function(v)
+		CamlockStrafeEnabled = v
+		if not v then restoreStrafeCharacterState() end
+	end,
+})
+CamlockStrafeBox:AddDropdown("CamlockStrafeModeDropdown", {
+	Values = STRAFE_MODES,
+	Default = 1,
+	Multi = false,
+	Text = "Strafe Mode",
+	Callback = function(v)
+		CamlockStrafeMode = v
+		RandomStrafeTimer = 0
+		RandomDashProgress = 1
+	end,
+})
+CamlockStrafeBox:AddSlider("CamlockStrafeRadiusSlider", {
+	Text = "Strafe Radius",
+	Default = 10,
+	Min = 1,
+	Max = 80,
+	Rounding = 1,
+	Callback = function(v) CamlockStrafeRadius = v end,
+})
+CamlockStrafeBox:AddSlider("CamlockStrafeSpeedSlider", {
+	Text = "Strafe Speed",
+	Default = 6,
+	Min = 0.2,
+	Max = 40,
+	Rounding = 1,
+	Callback = function(v) CamlockStrafeSpeed = v end,
+})
+CamlockStrafeBox:AddSlider("CamlockStrafeHeightSlider", {
+	Text = "Height Offset",
+	Default = 0,
+	Min = -25,
+	Max = 25,
+	Rounding = 1,
+	Callback = function(v) CamlockStrafeHeightOffset = v end,
+})
+
+HitboxBox:AddToggle("HitboxToggle", {
+	Text = "Hitbox Expander",
+	Default = false,
+	Callback = function(v)
+		HitboxEnabled = v
+		if not v then restoreAllHitboxes() end
+	end,
+}):AddColorPicker("HitboxColorPicker", {
+	Default = SOFT_GREEN,
+	Title = "Hitbox & Outline Color",
+	Callback = function(c)
+		HitboxColor = c
+		HitboxOutlineColor = c
+	end,
+})
+HitboxBox:AddSlider("HitboxSizeSlider", {
+	Text = "Size",
+	Default = 10,
+	Min = 0,
+	Max = 500,
+	Rounding = 0,
+	Callback = function(v) HitboxSize = v end,
+})
+HitboxBox:AddSlider("HitboxTransparencySlider", {
+	Text = "Transparency",
+	Default = 0.65,
+	Min = 0,
+	Max = 1,
+	Rounding = 2,
+	Callback = function(v) HitboxTransparency = v end,
+})
+
+TriggerBotBox:AddToggle("TriggerBotToggle", {
+	Text = "Trigger Bot (Mobile)",
+	Default = false,
+	Callback = function(v) setTriggerBotState(v) end,
+})
+TriggerBotBox:AddSlider("TriggerDelaySlider", {
+	Text = "Trigger Delay",
+	Default = 0.1,
+	Min = 0,
+	Max = 1,
+	Rounding = 2,
+	Suffix = "s",
+	Callback = function(v) TriggerDelay = v end,
+})
+TriggerBotBox:AddSlider("TriggerDistanceSlider", {
+	Text = "Trigger Distance",
+	Default = 100,
+	Min = 5,
+	Max = 500,
+	Rounding = 0,
+	Suffix = " studs",
+	Callback = function(v) TriggerMaxDistance = v end,
+})
+
+local EspBox = Tabs.Visuals:AddLeftGroupbox("Name ESP")
+EspBox:AddToggle("EspMasterToggle", {
+	Text = "Enable Name ESP",
+	Default = false,
+	Callback = function(v)
+		EspEnabled = v
+		updateBillboardEsp()
+	end,
+})
+EspBox:AddToggle("EspTeamColorToggle", {
+	Text = "Use Team Colors",
+	Default = false,
+	Callback = function(v) EspUseTeamColor = v end,
+})
+EspBox:AddToggle("EspHighlightTargetToggle", {
+	Text = "Locked Target Color",
+	Default = true,
+	Callback = function(v)
+		EspHighlightTarget = v
+		updateBillboardEsp()
+	end,
+}):AddColorPicker("EspTargetColorPicker", {
+	Default = SOFT_GREEN,
+	Title = "Locked Target Color",
+	Callback = function(c)
+		EspTargetColor = c
+		updateBillboardEsp()
+	end,
+})
+EspBox:AddDropdown("EspNameModeDropdown", {
+	Values = { "Display (@User)", "Display Only", "Username Only" },
+	Default = 1,
+	Multi = false,
+	Text = "Name Format",
+	Callback = function(v) EspNameDisplayMode = v end,
+})
+EspBox:AddLabel("Name Color"):AddColorPicker("EspTextColorPicker", {
+	Default = WHITE,
+	Title = "Name Color",
+	Callback = function(c) EspTextColor = c end,
+})
+
+local FlyBox = Tabs.Movement:AddLeftGroupbox("Fly")
+FlyBox:AddToggle("FlyFloatingToggle", {
+	Text = "Show Floating 'F' Button",
+	Default = false,
+	Callback = function(v)
+		FlyFloatingGui.Enabled = v
+		if not v then setFlyState(false) end
+	end,
+})
+FlyBox:AddDropdown("FlyMethodDropdown", {
+	Values = { "CFrame", "Velocity" },
+	Default = 1,
+	Multi = false,
+	Text = "Fly Method",
+	Callback = function(v) FlyMethod = v end,
+})
+FlyBox:AddSlider("FlySpeedSlider", {
+	Text = "Fly Speed",
+	Default = 60,
+	Min = 0,
+	Max = 1000,
+	Rounding = 0,
+	Callback = function(v) FlySpeedVal = v end,
+})
+
+local SpeedBox = Tabs.Movement:AddRightGroupbox("Speed")
+SpeedBox:AddToggle("SpeedFloatingToggle", {
+	Text = "Show Floating 'S' Button",
+	Default = false,
+	Callback = function(v)
+		SpeedFloatingGui.Enabled = v
+		if not v then setSpeedState(false) end
+	end,
+})
+SpeedBox:AddDropdown("SpeedMethodDropdown", {
+	Values = { "CFrame", "WalkSpeed Multiplier" },
+	Default = 1,
+	Multi = false,
+	Text = "Speed Method",
+	Callback = function(v)
+		SpeedMethod = v
+		if v ~= "WalkSpeed Multiplier" then
+			resetWalkSpeedMultiplier()
+		end
+	end,
+})
+SpeedBox:AddSlider("SpeedValueSlider", {
+	Text = "Speed",
+	Default = 16,
+	Min = 0,
+	Max = 1000,
+	Rounding = 0,
+	Callback = function(v) SpeedVal = v end,
+})
+
+local MoveExtrasBox = Tabs.Movement:AddLeftGroupbox("Noclip & Anti")
+MoveExtrasBox:AddToggle("NoclipFloatingToggle", {
+	Text = "Show Floating 'N' Button (Noclip)",
+	Default = false,
+	Callback = function(v)
+		NoclipFloatingGui.Enabled = v
+		if not v then setNoclipState(false) end
+	end,
+})
+MoveExtrasBox:AddToggle("NoclipDirectToggle", {
+	Text = "Noclip",
+	Default = false,
+	Callback = function(v) setNoclipState(v) end,
+})
+MoveExtrasBox:AddToggle("AntiStompToggle", {
+	Text = "Anti Stomp",
+	Default = false,
+	Callback = function(v) AntiStompEnabled = v end,
+})
+MoveExtrasBox:AddToggle("FallenPartsNaNToggle", {
+	Text = "FallenPartsDestroyHeight = 0/0",
+	Default = false,
+	Callback = function(v) applyAntiVoidState(v) end,
+})
+
+local SetBox = Tabs.Settings:AddLeftGroupbox("Window")
+SetBox:AddLabel("UI Accent Color"):AddColorPicker("UiAccentColorPicker", {
+	Default = DEFAULT_ACCENT,
+	Title = "UI Accent Color",
+	Callback = function(c)
+		applyUiAccentColor(c)
+	end,
+})
+SetBox:AddToggle("LockDrag", {
+	Text = "Lock Window Drag",
+	Default = false,
+	Callback = function(locked) Library.CanDrag = not locked end,
+})
+SetBox:AddButton({
+	Text = "Unload UI",
+	Func = function()
+		setCamlockState(false)
+		setTriggerBotState(false)
+		resetWalkSpeedMultiplier()
+		restoreAllHitboxes()
+		if Library and Library.Unload then Library:Unload() end
+	end,
+})
+
+rebuildPlayerListUI()
+
+for _, plr in ipairs(Players:GetPlayers()) do
+	if plr ~= LocalPlayer then
+		createBillboardEspEntry(plr)
+		if plr.Character then task.spawn(watchCharacterLifecycle, plr, plr.Character) end
+		plr.CharacterAdded:Connect(function(char) task.spawn(watchCharacterLifecycle, plr, char) end)
+	end
+end
+
+local addedConn = Players.PlayerAdded:Connect(function(plr)
+	if plr ~= LocalPlayer then
+		createBillboardEspEntry(plr)
+		plr.CharacterAdded:Connect(function(char) task.spawn(watchCharacterLifecycle, plr, char) end)
+	end
+	task.defer(rebuildPlayerListUI)
+end)
+
+local steppedConn = RunService.Stepped:Connect(function()
+	stepNoclip()
+end)
+
+local heartbeatConn = RunService.Heartbeat:Connect(function(dt)
+	stepCamlockStrafe(dt)
+	stepFly(dt)
+	stepSpeed(dt)
+	stepAntiStomp()
+	stepTriggerBot()
+	if AntiVoidEnabled then Workspace.FallenPartsDestroyHeight = 0 / 0 end
+end)
+
+local CAMLOCK_RENDER_STEP = "AscendCamlockSnapStep"
+pcall(function() RunService:UnbindFromRenderStep(CAMLOCK_RENDER_STEP) end)
+RunService:BindToRenderStep(CAMLOCK_RENDER_STEP, Enum.RenderPriority.Camera.Value + 1, function(dt)
+	Camera = getCamera()
+	stepCamlock(dt)
+end)
+
+local renderConn = RunService.RenderStepped:Connect(function()
+	updateHitboxes()
+	updateBillboardEsp()
+end)
+
+local removingConn = Players.PlayerRemoving:Connect(function(plr)
+	if LockedTarget == plr then LockedTarget = nil end
+	if SelectedPlayer == plr then SelectedPlayer = nil end
+	removeEspEntry(plr)
+	clearPlayerHitbox(plr)
+	CharacterDeathConns[plr] = nil
+	task.defer(rebuildPlayerListUI)
+end)
+
+Library:OnUnload(function()
+	pcall(function() RunService:UnbindFromRenderStep(CAMLOCK_RENDER_STEP) end)
+	setCamlockState(false)
+	setTriggerBotState(false)
+	resetWalkSpeedMultiplier()
+	restoreAllHitboxes()
+	restoreStrafeCharacterState()
+	setFlyState(false)
+	setSpeedState(false)
+	setNoclipState(false)
+	applyAntiVoidState(false)
+	for plr in pairs(BillboardEspPool) do removeEspEntry(plr) end
+	if addedConn then addedConn:Disconnect() end
+	if steppedConn then steppedConn:Disconnect() end
+	if heartbeatConn then heartbeatConn:Disconnect() end
+	if renderConn then renderConn:Disconnect() end
+	if removingConn then removingConn:Disconnect() end
+	for _, gui in ipairs({ CamlockFloatingGui, FlyFloatingGui, SpeedFloatingGui, NoclipFloatingGui }) do
+		if gui then gui:Destroy() end
+	end
+end)
