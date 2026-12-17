@@ -1,5 +1,4 @@
 local UserInputService = game:GetService("UserInputService")
-local RunService = game:GetService("RunService")
 local CoreGui = game:GetService("CoreGui")
 
 local ParentTarget = CoreGui
@@ -23,10 +22,6 @@ local Theme = {
 	MutedText = Color3.fromRGB(115, 115, 122),
 	CheckFill = Color3.fromRGB(26, 26, 30),
 	SliderFill = Color3.fromRGB(88, 68, 114),
-	OrangeSwatch = Color3.fromRGB(235, 152, 12),
-	TanCheckerA = Color3.fromRGB(196, 134, 92),
-	TanCheckerB = Color3.fromRGB(138, 88, 56),
-	BlueSwatch = Color3.fromRGB(8, 24, 235),
 	MobileToggleBorder = Color3.fromRGB(126, 126, 250),
 }
 
@@ -36,12 +31,6 @@ local function isTouch(input)
 end
 local function isClick(input)
 	return input.UserInputType == Enum.UserInputType.MouseButton1 or isTouch(input)
-end
-local function isDown(input)
-	if isTouch(input) then
-		return ActiveTouches[input] == true and input.UserInputState ~= Enum.UserInputState.End and input.UserInputState ~= Enum.UserInputState.Cancel
-	end
-	return UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
 end
 
 UserInputService.InputBegan:Connect(function(input)
@@ -56,7 +45,7 @@ UserInputService.InputEnded:Connect(function(input)
 end)
 
 local Library = {
-	OpenedFrames = {},
+	OpenedPickers = {},
 	Options = getgenv().Options or {},
 }
 getgenv().Options = Library.Options
@@ -132,6 +121,17 @@ local function styleFrame(inst, bg, border, topAccentColor)
 	return topBarAccent
 end
 
+local function closeAllPickers()
+	for frame, closeFn in pairs(Library.OpenedPickers) do
+		if typeof(closeFn) == "function" then
+			closeFn()
+		elseif typeof(frame) == "Instance" then
+			frame.Visible = false
+		end
+	end
+	table.clear(Library.OpenedPickers)
+end
+
 function Library:CreateWindow(config)
 	config = config or {}
 	local titleText = config.Title or "fracture"
@@ -190,28 +190,16 @@ function Library:CreateWindow(config)
 	brand.TextColor3 = Theme.Text
 	brand.Parent = topBar
 
-	local topItems = {
-		{ Text = "Main", W = 48, X = 80 },
-		{ Text = "Explorer", W = 74, X = 132 },
-		{ Text = "Script Editor", W = 104, X = 210 },
-	}
-	for _, item in ipairs(topItems) do
-		local b = Instance.new("TextButton")
-		b.Size = UDim2.fromOffset(item.W, 18)
-		b.Position = UDim2.fromOffset(item.X, 3)
-		b.Font = Enum.Font.Code
-		b.Text = item.Text
-		b.TextSize = 12
-		b.TextColor3 = Theme.Text
-		b.AutoButtonColor = false
-		styleFrame(b, Theme.TabIdle, Theme.Border)
-		b.Parent = topBar
-		if item.Text == "Main" then
-			b.MouseButton1Click:Connect(function()
-				self.Window.Visible = not self.Window.Visible
-			end)
-		end
-	end
+	local mainTopBtn = Instance.new("TextButton")
+	mainTopBtn.Size = UDim2.fromOffset(48, 18)
+	mainTopBtn.Position = UDim2.fromOffset(80, 3)
+	mainTopBtn.Font = Enum.Font.Code
+	mainTopBtn.Text = "Main"
+	mainTopBtn.TextSize = 12
+	mainTopBtn.TextColor3 = Theme.Text
+	mainTopBtn.AutoButtonColor = false
+	styleFrame(mainTopBtn, Theme.TabIdle, Theme.Border)
+	mainTopBtn.Parent = topBar
 
 	local watermark = Instance.new("Frame")
 	watermark.Name = "Watermark"
@@ -228,7 +216,7 @@ function Library:CreateWindow(config)
 	wmLbl.Position = UDim2.fromOffset(6, 0)
 	wmLbl.BackgroundTransparency = 1
 	wmLbl.Font = Enum.Font.Code
-	wmLbl.Text = config.Watermark or "So this is a watermark, say some shi"
+	wmLbl.Text = config.Watermark or "fracture | mobile"
 	wmLbl.TextXAlignment = Enum.TextXAlignment.Left
 	wmLbl.TextTruncate = Enum.TextTruncate.AtEnd
 	wmLbl.TextSize = 13
@@ -279,18 +267,29 @@ function Library:CreateWindow(config)
 	winTitle.Parent = window
 
 	local tabBar = Instance.new("Frame")
+	tabBar.Name = "TabBar"
 	tabBar.Size = UDim2.new(1, -12, 0, 26)
 	tabBar.Position = UDim2.fromOffset(6, 24)
 	tabBar.BackgroundTransparency = 1
+	tabBar.ZIndex = 5
 	tabBar.Parent = window
 	self.TabBar = tabBar
 
 	local content = Instance.new("Frame")
+	content.Name = "TabContent"
 	content.Size = UDim2.new(1, -12, 1, -58)
 	content.Position = UDim2.fromOffset(6, 52)
 	content.BackgroundTransparency = 1
+	content.ZIndex = 4
 	content.Parent = window
 	self.Content = content
+
+	mainTopBtn.MouseButton1Click:Connect(function()
+		self.Window.Visible = not self.Window.Visible
+		if not self.Window.Visible then
+			closeAllPickers()
+		end
+	end)
 
 	mobileToggle.MouseButton1Click:Connect(function()
 		self:SetVisible(not self.Window.Visible)
@@ -303,6 +302,135 @@ function WindowObj:SetVisible(state)
 	self.Window.Visible = state
 	self.Watermark.Visible = state
 	self.TopBar.Visible = state
+	if not state then
+		closeAllPickers()
+	end
+end
+
+function WindowObj:AddTab(name)
+	local btn = Instance.new("TextButton")
+	btn.Name = name .. "TabBtn"
+	btn.Font = Enum.Font.Code
+	btn.Text = name
+	btn.TextSize = 13
+	btn.TextColor3 = Theme.Text
+	btn.AutoButtonColor = false
+	btn.ZIndex = 6
+	local topLine = styleFrame(btn, Theme.TabIdle, Theme.Border, Theme.AccentLine)
+	topLine.Visible = false
+	btn.Parent = self.TabBar
+
+	local page = Instance.new("Frame")
+	page.Name = name .. "Page"
+	page.Size = UDim2.fromScale(1, 1)
+	page.BackgroundTransparency = 1
+	page.Visible = false
+	page.ZIndex = 5
+	page.Parent = self.Content
+
+	local tab = setmetatable({
+		Name = name,
+		Button = btn,
+		Page = page,
+		Accent = topLine,
+		Window = self,
+	}, TabObj)
+
+	table.insert(self.Tabs, tab)
+
+	for i, t in ipairs(self.Tabs) do
+		t.Button.Size = UDim2.new(1 / #self.Tabs, 0, 1, 0)
+		t.Button.Position = UDim2.new((i - 1) / #self.Tabs, 0, 0, 0)
+	end
+
+	local function activate()
+		closeAllPickers()
+		self.ActiveTab = tab
+		for _, t in ipairs(self.Tabs) do
+			local active = (t == tab)
+			t.Page.Visible = active
+			t.Button.BackgroundColor3 = active and Theme.TabActive or Theme.TabIdle
+			if t.Accent then
+				t.Accent.Visible = active
+			end
+		end
+	end
+
+	btn.MouseButton1Click:Connect(activate)
+	if #self.Tabs == 1 then
+		activate()
+	end
+
+	return tab
+end
+
+function TabObj:AddGroup(opts)
+	opts = opts or {}
+	local size = opts.Size or UDim2.new(0.5, -4, 1, 0)
+	local pos = opts.Position or UDim2.fromOffset(0, 0)
+	local subNames = opts.SubTabs or { "Main" }
+
+	local box = Instance.new("Frame")
+	box.Size = size
+	box.Position = pos
+	box.ZIndex = 6
+	styleFrame(box, Theme.GroupBg, Theme.Border)
+	box.Parent = self.Page
+
+	local scroll = Instance.new("ScrollingFrame")
+	scroll.Size = UDim2.new(1, -4, 1, -26)
+	scroll.Position = UDim2.fromOffset(2, 23)
+	scroll.BackgroundTransparency = 1
+	scroll.ScrollBarThickness = 2
+	scroll.CanvasSize = UDim2.fromOffset(0, opts.CanvasHeight or 260)
+	scroll.ZIndex = 7
+	scroll.Parent = box
+
+	local pages = {}
+	local btns = {}
+	local accents = {}
+
+	for i, sName in ipairs(subNames) do
+		local isFirst = (i == 1)
+		local sb = Instance.new("TextButton")
+		sb.Size = UDim2.new(1 / #subNames, 0, 0, 21)
+		sb.Position = UDim2.new((i - 1) / #subNames, 0, 0, 0)
+		sb.Font = Enum.Font.Code
+		sb.Text = sName
+		sb.TextSize = 12
+		sb.TextColor3 = Theme.Text
+		sb.AutoButtonColor = false
+		sb.ZIndex = 8
+		local subAccent = styleFrame(sb, isFirst and Theme.TabActive or Theme.TabIdle, Theme.Border, Theme.AccentLine)
+		subAccent.Visible = isFirst
+		sb.Parent = box
+		table.insert(btns, sb)
+		table.insert(accents, subAccent)
+
+		local sp = Instance.new("Frame")
+		sp.Size = UDim2.fromScale(1, 1)
+		sp.BackgroundTransparency = 1
+		sp.Visible = isFirst
+		sp.ZIndex = 8
+		sp.Parent = scroll
+		table.insert(pages, sp)
+
+		sb.MouseButton1Click:Connect(function()
+			closeAllPickers()
+			for idx, p in ipairs(pages) do
+				local on = (idx == i)
+				p.Visible = on
+				btns[idx].BackgroundColor3 = on and Theme.TabActive or Theme.TabIdle
+				accents[idx].Visible = on
+			end
+		end)
+	end
+
+	return setmetatable({
+		Box = box,
+		SubPages = pages,
+		Theme = Theme,
+	}, GroupObj)
 end
 local function attachColorPicker(parentFrame, idx, info, rightOffset)
 	assert(info and info.Default, "AddColorPicker: Missing default value.")
@@ -335,15 +463,6 @@ local function attachColorPicker(parentFrame, idx, info, rightOffset)
 	displayFrame.Position = UDim2.new(1, -(rightOffset or 40), 0.5, -7)
 	displayFrame.ZIndex = 12
 	displayFrame.Parent = parentFrame
-
-	if info.Transparency then
-		local checker = Instance.new("ImageLabel")
-		checker.Size = UDim2.fromScale(1, 1)
-		checker.BackgroundTransparency = 1
-		checker.Image = "http://www.roblox.com/asset/?id=12977615774"
-		checker.ZIndex = 11
-		checker.Parent = displayFrame
-	end
 
 	local hasTrans = (info.Transparency ~= nil)
 	local outer = Instance.new("Frame")
@@ -592,27 +711,16 @@ local function attachColorPicker(parentFrame, idx, info, rightOffset)
 		pcall(picker.Callback, picker.Value)
 	end
 
-	local function closeAllPickers()
-		for frame, closeFn in pairs(Library.OpenedFrames) do
-			if typeof(closeFn) == "function" then
-				closeFn()
-			elseif typeof(frame) == "Instance" then
-				frame.Visible = false
-			end
-		end
-		table.clear(Library.OpenedFrames)
-	end
-
 	function picker:Hide()
 		outer.Visible = false
-		Library.OpenedFrames[outer] = nil
+		Library.OpenedPickers[outer] = nil
 	end
 
 	function picker:Show()
 		closeAllPickers()
 		reposition()
 		outer.Visible = true
-		Library.OpenedFrames[outer] = function()
+		Library.OpenedPickers[outer] = function()
 			picker:Hide()
 		end
 	end
@@ -741,6 +849,7 @@ local function attachColorPicker(parentFrame, idx, info, rightOffset)
 	end
 	return picker
 end
+
 function GroupObj:AddCheckbox(subIdx, y, text, defaultVal, swatches, callback)
 	local parent = self.SubPages[subIdx or 1]
 	if not parent then return end
@@ -754,6 +863,7 @@ function GroupObj:AddCheckbox(subIdx, y, text, defaultVal, swatches, callback)
 	box.TextSize = 12
 	box.TextColor3 = Theme.Text
 	box.AutoButtonColor = false
+	box.ZIndex = 9
 	styleFrame(box, active and Theme.SliderFill or Theme.CheckFill, Theme.Border)
 	box.Parent = parent
 
@@ -766,6 +876,7 @@ function GroupObj:AddCheckbox(subIdx, y, text, defaultVal, swatches, callback)
 	lbl.TextXAlignment = Enum.TextXAlignment.Left
 	lbl.TextSize = 13
 	lbl.TextColor3 = Theme.Text
+	lbl.ZIndex = 9
 	lbl.Parent = parent
 
 	local function flip()
@@ -783,28 +894,6 @@ function GroupObj:AddCheckbox(subIdx, y, text, defaultVal, swatches, callback)
 			local offset = 40 + (i - 1) * 42
 			if type(sw) == "table" and sw.ColorPicker then
 				attachColorPicker(parent, sw.Idx, sw.ColorPicker, offset)
-			else
-				local swBox = Instance.new("Frame")
-				swBox.Size = UDim2.fromOffset(32, 15)
-				swBox.Position = UDim2.new(1, -offset, 0.5, -7)
-				swBox.ClipsDescendants = true
-				styleFrame(swBox, sw.A, Theme.Border)
-				swBox.Parent = parent
-
-				if sw.Checker then
-					for r = 0, 2 do
-						for c = 0, 4 do
-							if (r + c) % 2 == 1 then
-								local cell = Instance.new("Frame")
-								cell.Size = UDim2.fromOffset(7, 5)
-								cell.Position = UDim2.fromOffset(c * 7, r * 5)
-								cell.BackgroundColor3 = sw.B
-								cell.BorderSizePixel = 0
-								cell.Parent = swBox
-							end
-						end
-					end
-				end
 			end
 		end
 	end
@@ -824,18 +913,9 @@ function GroupObj:AddDropdown(subIdx, y, items, defaultIdx, callback)
 	btn.TextSize = 13
 	btn.TextColor3 = Theme.Text
 	btn.AutoButtonColor = false
+	btn.ZIndex = 9
 	styleFrame(btn, Theme.TabIdle, Theme.Border)
 	btn.Parent = parent
-
-	local arrow = Instance.new("TextLabel")
-	arrow.Size = UDim2.fromOffset(16, 22)
-	arrow.Position = UDim2.new(1, -22, 0, y)
-	arrow.BackgroundTransparency = 1
-	arrow.Font = Enum.Font.Code
-	arrow.Text = "▾"
-	arrow.TextSize = 12
-	arrow.TextColor3 = Theme.Text
-	arrow.Parent = parent
 
 	btn.MouseButton1Click:Connect(function()
 		idx = (idx % #items) + 1
@@ -857,6 +937,7 @@ function GroupObj:AddSlider(subIdx, y, label, minV, maxV, curV, callback)
 	title.TextXAlignment = Enum.TextXAlignment.Left
 	title.TextSize = 13
 	title.TextColor3 = Theme.Text
+	title.ZIndex = 9
 	title.Parent = parent
 
 	local valLbl = Instance.new("TextLabel")
@@ -868,11 +949,13 @@ function GroupObj:AddSlider(subIdx, y, label, minV, maxV, curV, callback)
 	valLbl.TextXAlignment = Enum.TextXAlignment.Right
 	valLbl.TextSize = 13
 	valLbl.TextColor3 = Theme.MutedText
+	valLbl.ZIndex = 9
 	valLbl.Parent = parent
 
 	local bar = Instance.new("Frame")
 	bar.Size = UDim2.new(1, -16, 0, 11)
 	bar.Position = UDim2.fromOffset(8, y + 19)
+	bar.ZIndex = 9
 	styleFrame(bar, Theme.CheckFill, Theme.Border)
 	bar.Parent = parent
 
@@ -881,6 +964,7 @@ function GroupObj:AddSlider(subIdx, y, label, minV, maxV, curV, callback)
 	fill.Size = UDim2.new(pct0, 0, 1, 0)
 	fill.BackgroundColor3 = Theme.SliderFill
 	fill.BorderSizePixel = 0
+	fill.ZIndex = 10
 	fill.Parent = bar
 
 	local holding = false
@@ -924,6 +1008,7 @@ function GroupObj:AddButton(subIdx, y, w, text, isAccent, callback)
 	b.TextSize = 13
 	b.TextColor3 = Theme.Text
 	b.AutoButtonColor = false
+	b.ZIndex = 9
 	styleFrame(b, isAccent and Theme.ButtonAccent or Theme.ButtonBg, Theme.Border)
 	b.Parent = parent
 	if callback then
@@ -933,4 +1018,3 @@ function GroupObj:AddButton(subIdx, y, w, text, isAccent, callback)
 end
 
 getgenv().FractureUI = Library
-return Library
