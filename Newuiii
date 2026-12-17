@@ -304,122 +304,6 @@ function WindowObj:SetVisible(state)
 	self.Watermark.Visible = state
 	self.TopBar.Visible = state
 end
-function WindowObj:AddTab(name)
-	local btn = Instance.new("TextButton")
-	btn.Font = Enum.Font.Code
-	btn.Text = name
-	btn.TextSize = 13
-	btn.TextColor3 = Theme.Text
-	btn.AutoButtonColor = false
-	local topLine = styleFrame(btn, Theme.TabIdle, Theme.Border, Theme.AccentLine)
-	topLine.Visible = false
-	btn.Parent = self.TabBar
-
-	local page = Instance.new("Frame")
-	page.Size = UDim2.fromScale(1, 1)
-	page.BackgroundTransparency = 1
-	page.Visible = false
-	page.Parent = self.Content
-
-	local tab = setmetatable({
-		Name = name,
-		Button = btn,
-		Page = page,
-		Accent = topLine,
-		Window = self,
-	}, TabObj)
-
-	table.insert(self.Tabs, tab)
-
-	for i, t in ipairs(self.Tabs) do
-		t.Button.Size = UDim2.new(1 / #self.Tabs, 0, 1, 0)
-		t.Button.Position = UDim2.new((i - 1) / #self.Tabs, 0, 0, 0)
-	end
-
-	local function activate()
-		self.ActiveTab = tab
-		for _, t in ipairs(self.Tabs) do
-			local active = (t == tab)
-			t.Page.Visible = active
-			t.Button.BackgroundColor3 = active and Theme.TabActive or Theme.TabIdle
-			if t.Accent then
-				t.Accent.Visible = active
-			end
-		end
-	end
-
-	btn.MouseButton1Click:Connect(activate)
-	if #self.Tabs == 1 then
-		activate()
-	end
-
-	return tab
-end
-
-function TabObj:AddGroup(opts)
-	opts = opts or {}
-	local size = opts.Size or UDim2.new(0.5, -4, 1, 0)
-	local pos = opts.Position or UDim2.fromOffset(0, 0)
-	local subNames = opts.SubTabs or { "Main" }
-
-	local box = Instance.new("Frame")
-	box.Size = size
-	box.Position = pos
-	styleFrame(box, Theme.GroupBg, Theme.Border)
-	box.Parent = self.Page
-
-	local scroll = Instance.new("ScrollingFrame")
-	scroll.Size = UDim2.new(1, -4, 1, -26)
-	scroll.Position = UDim2.fromOffset(2, 23)
-	scroll.BackgroundTransparency = 1
-	scroll.ScrollBarThickness = 2
-	scroll.CanvasSize = UDim2.fromOffset(0, opts.CanvasHeight or 260)
-	scroll.Parent = box
-
-	local pages = {}
-	local btns = {}
-	local accents = {}
-
-	for i, sName in ipairs(subNames) do
-		local isFirst = (i == 1)
-		local sb = Instance.new("TextButton")
-		sb.Size = UDim2.new(1 / #subNames, 0, 0, 21)
-		sb.Position = UDim2.new((i - 1) / #subNames, 0, 0, 0)
-		sb.Font = Enum.Font.Code
-		sb.Text = sName
-		sb.TextSize = 12
-		sb.TextColor3 = Theme.Text
-		sb.AutoButtonColor = false
-		local subAccent = styleFrame(sb, isFirst and Theme.TabActive or Theme.TabIdle, Theme.Border, Theme.AccentLine)
-		subAccent.Visible = isFirst
-		sb.Parent = box
-		table.insert(btns, sb)
-		table.insert(accents, subAccent)
-
-		local sp = Instance.new("Frame")
-		sp.Size = UDim2.fromScale(1, 1)
-		sp.BackgroundTransparency = 1
-		sp.Visible = isFirst
-		sp.Parent = scroll
-		table.insert(pages, sp)
-
-		sb.MouseButton1Click:Connect(function()
-			for idx, p in ipairs(pages) do
-				local on = (idx == i)
-				p.Visible = on
-				btns[idx].BackgroundColor3 = on and Theme.TabActive or Theme.TabIdle
-				accents[idx].Visible = on
-			end
-		end)
-	end
-
-	return setmetatable({
-		Box = box,
-		SubPages = pages,
-		Theme = Theme,
-	}, GroupObj)
-end
-
 local function attachColorPicker(parentFrame, idx, info, rightOffset)
 	assert(info and info.Default, "AddColorPicker: Missing default value.")
 	local gui = Library.ScreenGui
@@ -440,8 +324,10 @@ local function attachColorPicker(parentFrame, idx, info, rightOffset)
 	end
 	picker:SetHSVFromRGB(picker.Value)
 
-	local displayFrame = Instance.new("Frame")
+	local displayFrame = Instance.new("TextButton")
 	displayFrame.Name = "ColorSwatch"
+	displayFrame.Text = ""
+	displayFrame.AutoButtonColor = false
 	displayFrame.BackgroundColor3 = picker.Value
 	displayFrame.BorderColor3 = Color3.fromHSV(picker.Hue, picker.Sat, math.max(picker.Vib / 1.5, 0))
 	displayFrame.BorderSizePixel = 1
@@ -459,23 +345,24 @@ local function attachColorPicker(parentFrame, idx, info, rightOffset)
 		checker.Parent = displayFrame
 	end
 
-	local _visible = false
+	local hasTrans = (info.Transparency ~= nil)
 	local outer = Instance.new("Frame")
 	outer.Name = "Color"
 	outer.BackgroundColor3 = Color3.new(0, 0, 0)
 	outer.BorderColor3 = Color3.new(0, 0, 0)
-	outer.Size = UDim2.fromOffset(230, info.Transparency and 271 or 253)
+	outer.Size = UDim2.fromOffset(230, hasTrans and 295 or 277)
 	outer.Visible = false
 	outer.ZIndex = 40
 	outer.Parent = gui
 
 	local function reposition()
-		outer.Position = UDim2.fromOffset(displayFrame.AbsolutePosition.X, displayFrame.AbsolutePosition.Y + displayFrame.AbsoluteSize.Y + 3)
+		local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+		local w, h = outer.Size.X.Offset, outer.Size.Y.Offset
+		local x = math.clamp(displayFrame.AbsolutePosition.X, 6, math.max(6, vp.X - w - 6))
+		local y = math.clamp(displayFrame.AbsolutePosition.Y + displayFrame.AbsoluteSize.Y + 3, 6, math.max(6, vp.Y - h - 6))
+		outer.Position = UDim2.fromOffset(x, y)
 	end
 	reposition()
-	displayFrame:GetPropertyChangedSignal("AbsolutePosition"):Connect(function()
-		if not _visible then reposition() end
-	end)
 
 	local inner = Instance.new("Frame")
 	inner.BackgroundColor3 = Theme.GroupBg
@@ -492,7 +379,7 @@ local function attachColorPicker(parentFrame, idx, info, rightOffset)
 	highlight.Parent = inner
 
 	local titleLbl = Instance.new("TextLabel")
-	titleLbl.Size = UDim2.new(1, -10, 0, 16)
+	titleLbl.Size = UDim2.new(1, -34, 0, 16)
 	titleLbl.Position = UDim2.fromOffset(5, 4)
 	titleLbl.BackgroundTransparency = 1
 	titleLbl.Font = Enum.Font.Code
@@ -503,10 +390,23 @@ local function attachColorPicker(parentFrame, idx, info, rightOffset)
 	titleLbl.ZIndex = 42
 	titleLbl.Parent = inner
 
+	local closeBtn = Instance.new("TextButton")
+	closeBtn.Name = "ClosePicker"
+	closeBtn.Size = UDim2.fromOffset(22, 16)
+	closeBtn.Position = UDim2.new(1, -26, 0, 4)
+	closeBtn.Font = Enum.Font.Code
+	closeBtn.Text = "X"
+	closeBtn.TextSize = 12
+	closeBtn.TextColor3 = Theme.Text
+	closeBtn.AutoButtonColor = false
+	styleFrame(closeBtn, Theme.ButtonBg, Theme.Border)
+	closeBtn.ZIndex = 43
+	closeBtn.Parent = inner
+
 	local svOuter = Instance.new("Frame")
 	svOuter.BorderColor3 = Color3.new(0, 0, 0)
-	svOuter.Position = UDim2.fromOffset(4, 25)
-	svOuter.Size = UDim2.fromOffset(200, 200)
+	svOuter.Position = UDim2.fromOffset(4, 24)
+	svOuter.Size = UDim2.fromOffset(200, 196)
 	svOuter.ZIndex = 42
 	svOuter.Parent = inner
 
@@ -536,8 +436,8 @@ local function attachColorPicker(parentFrame, idx, info, rightOffset)
 
 	local hueOuter = Instance.new("Frame")
 	hueOuter.BorderColor3 = Color3.new(0, 0, 0)
-	hueOuter.Position = UDim2.fromOffset(208, 25)
-	hueOuter.Size = UDim2.fromOffset(15, 200)
+	hueOuter.Position = UDim2.fromOffset(208, 24)
+	hueOuter.Size = UDim2.fromOffset(15, 196)
 	hueOuter.ZIndex = 42
 	hueOuter.Parent = inner
 
@@ -565,8 +465,44 @@ local function attachColorPicker(parentFrame, idx, info, rightOffset)
 	hueCursor.ZIndex = 44
 	hueCursor.Parent = hueInner
 
+	local presets = {
+		Color3.fromRGB(255, 255, 255),
+		Color3.fromRGB(220, 185, 255),
+		Color3.fromRGB(255, 85, 120),
+		Color3.fromRGB(85, 220, 125),
+		Color3.fromRGB(85, 165, 255),
+		Color3.fromRGB(255, 195, 65),
+		Color3.fromRGB(255, 75, 75),
+		Color3.fromRGB(35, 35, 42),
+	}
+
+	local presetRow = Instance.new("Frame")
+	presetRow.Position = UDim2.fromOffset(4, 224)
+	presetRow.Size = UDim2.new(1, -8, 0, 18)
+	presetRow.BackgroundTransparency = 1
+	presetRow.ZIndex = 42
+	presetRow.Parent = inner
+
+	for i, pCol in ipairs(presets) do
+		local pBtn = Instance.new("TextButton")
+		pBtn.Text = ""
+		pBtn.AutoButtonColor = false
+		pBtn.Size = UDim2.new(1 / #presets, -2, 1, 0)
+		pBtn.Position = UDim2.new((i - 1) / #presets, 1, 0, 0)
+		pBtn.BackgroundColor3 = pCol
+		pBtn.BorderColor3 = Theme.Border
+		pBtn.BorderSizePixel = 1
+		pBtn.ZIndex = 43
+		pBtn.Parent = presetRow
+
+		pBtn.MouseButton1Click:Connect(function()
+			picker:SetHSVFromRGB(pCol)
+			picker:Display()
+		end)
+	end
+
 	local hexBoxFrame = Instance.new("Frame")
-	hexBoxFrame.Position = UDim2.fromOffset(4, 228)
+	hexBoxFrame.Position = UDim2.fromOffset(4, 246)
 	hexBoxFrame.Size = UDim2.new(0.5, -6, 0, 20)
 	styleFrame(hexBoxFrame, Theme.TabIdle, Theme.Border)
 	hexBoxFrame.ZIndex = 43
@@ -585,7 +521,7 @@ local function attachColorPicker(parentFrame, idx, info, rightOffset)
 	hexBox.Parent = hexBoxFrame
 
 	local rgbBoxFrame = Instance.new("Frame")
-	rgbBoxFrame.Position = UDim2.new(0.5, 2, 0, 228)
+	rgbBoxFrame.Position = UDim2.new(0.5, 2, 0, 246)
 	rgbBoxFrame.Size = UDim2.new(0.5, -6, 0, 20)
 	styleFrame(rgbBoxFrame, Theme.TabIdle, Theme.Border)
 	rgbBoxFrame.ZIndex = 43
@@ -604,9 +540,9 @@ local function attachColorPicker(parentFrame, idx, info, rightOffset)
 	rgbBox.Parent = rgbBoxFrame
 
 	local transInner, transCursor
-	if info.Transparency then
+	if hasTrans then
 		local transOuter = Instance.new("Frame")
-		transOuter.Position = UDim2.fromOffset(4, 251)
+		transOuter.Position = UDim2.fromOffset(4, 270)
 		transOuter.Size = UDim2.new(1, -8, 0, 15)
 		transOuter.BorderColor3 = Color3.new(0, 0, 0)
 		transOuter.ZIndex = 43
@@ -656,24 +592,120 @@ local function attachColorPicker(parentFrame, idx, info, rightOffset)
 		pcall(picker.Callback, picker.Value)
 	end
 
-	function picker:Show()
-		_visible = true
-		for frame, _ in pairs(Library.OpenedFrames) do
-			if frame.Name == "Color" then
+	local function closeAllPickers()
+		for frame, closeFn in pairs(Library.OpenedFrames) do
+			if typeof(closeFn) == "function" then
+				closeFn()
+			elseif typeof(frame) == "Instance" then
 				frame.Visible = false
-				Library.OpenedFrames[frame] = nil
 			end
 		end
-		reposition()
-		outer.Visible = true
-		Library.OpenedFrames[outer] = true
+		table.clear(Library.OpenedFrames)
 	end
 
 	function picker:Hide()
-		_visible = false
 		outer.Visible = false
 		Library.OpenedFrames[outer] = nil
 	end
+
+	function picker:Show()
+		closeAllPickers()
+		reposition()
+		outer.Visible = true
+		Library.OpenedFrames[outer] = function()
+			picker:Hide()
+		end
+	end
+
+	closeBtn.MouseButton1Click:Connect(function()
+		picker:Hide()
+	end)
+
+	local function applySV(pos)
+		local minX = svMap.AbsolutePosition.X
+		local maxX = minX + math.max(svMap.AbsoluteSize.X, 1)
+		local minY = svMap.AbsolutePosition.Y
+		local maxY = minY + math.max(svMap.AbsoluteSize.Y, 1)
+		picker.Sat = math.clamp((pos.X - minX) / (maxX - minX), 0, 1)
+		picker.Vib = 1 - math.clamp((pos.Y - minY) / (maxY - minY), 0, 1)
+		picker:Display()
+	end
+
+	local function applyHue(pos)
+		local minY = hueInner.AbsolutePosition.Y
+		local maxY = minY + math.max(hueInner.AbsoluteSize.Y, 1)
+		picker.Hue = math.clamp((pos.Y - minY) / (maxY - minY), 0, 1)
+		picker:Display()
+	end
+
+	local function applyTrans(pos)
+		if not transInner then return end
+		local minX = transInner.AbsolutePosition.X
+		local maxX = minX + math.max(transInner.AbsoluteSize.X, 1)
+		picker.Transparency = 1 - math.clamp((pos.X - minX) / (maxX - minX), 0, 1)
+		picker:Display()
+	end
+
+	local activeTarget = nil
+	local activeInput = nil
+
+	svMap.InputBegan:Connect(function(input)
+		if isClick(input) then
+			activeTarget = "SV"
+			activeInput = input
+			applySV(input.Position)
+		end
+	end)
+
+	hueInner.InputBegan:Connect(function(input)
+		if isClick(input) then
+			activeTarget = "HUE"
+			activeInput = input
+			applyHue(input.Position)
+		end
+	end)
+
+	if transInner then
+		transInner.InputBegan:Connect(function(input)
+			if isClick(input) then
+				activeTarget = "TRANS"
+				activeInput = input
+				applyTrans(input.Position)
+			end
+		end)
+	end
+
+	UserInputService.InputChanged:Connect(function(input)
+		if activeTarget and input == activeInput and (input.UserInputType == Enum.UserInputType.MouseMovement or isTouch(input)) then
+			if activeTarget == "SV" then
+				applySV(input.Position)
+			elseif activeTarget == "HUE" then
+				applyHue(input.Position)
+			elseif activeTarget == "TRANS" then
+				applyTrans(input.Position)
+			end
+		end
+	end)
+
+	local function insideRect(pos, inst)
+		if not inst or not inst.Visible then return false end
+		local ap = inst.AbsolutePosition
+		local as = inst.AbsoluteSize
+		return pos.X >= ap.X and pos.X <= ap.X + as.X and pos.Y >= ap.Y and pos.Y <= ap.Y + as.Y
+	end
+
+	UserInputService.InputEnded:Connect(function(input)
+		if input == activeInput then
+			activeTarget = nil
+			activeInput = nil
+		end
+		if outer.Visible and isClick(input) then
+			local pos = input.Position
+			if not insideRect(pos, outer) and not insideRect(pos, displayFrame) then
+				picker:Hide()
+			end
+		end
+	end)
 
 	hexBox.FocusLost:Connect(function(enter)
 		if enter then
@@ -695,51 +727,11 @@ local function attachColorPicker(parentFrame, idx, info, rightOffset)
 		picker:Display()
 	end)
 
-	svMap.InputBegan:Connect(function(input)
-		if isClick(input) then
-			while isDown(input) do
-				local minX, maxX = svMap.AbsolutePosition.X, svMap.AbsolutePosition.X + math.max(svMap.AbsoluteSize.X, 1)
-				local minY, maxY = svMap.AbsolutePosition.Y, svMap.AbsolutePosition.Y + math.max(svMap.AbsoluteSize.Y, 1)
-				local pos = Vector2.new(input.Position.X, input.Position.Y)
-				picker.Sat = math.clamp((pos.X - minX) / (maxX - minX), 0, 1)
-				picker.Vib = 1 - math.clamp((pos.Y - minY) / (maxY - minY), 0, 1)
-				picker:Display()
-				RunService.RenderStepped:Wait()
-			end
-		end
-	end)
-
-	hueInner.InputBegan:Connect(function(input)
-		if isClick(input) then
-			while isDown(input) do
-				local minY, maxY = hueInner.AbsolutePosition.Y, hueInner.AbsolutePosition.Y + math.max(hueInner.AbsoluteSize.Y, 1)
-				picker.Hue = math.clamp((input.Position.Y - minY) / (maxY - minY), 0, 1)
-				picker:Display()
-				RunService.RenderStepped:Wait()
-			end
-		end
-	end)
-
-	if transInner then
-		transInner.InputBegan:Connect(function(input)
-			if isClick(input) then
-				while isDown(input) do
-					local minX, maxX = transInner.AbsolutePosition.X, transInner.AbsolutePosition.X + math.max(transInner.AbsoluteSize.X, 1)
-					picker.Transparency = 1 - math.clamp((input.Position.X - minX) / (maxX - minX), 0, 1)
-					picker:Display()
-					RunService.RenderStepped:Wait()
-				end
-			end
-		end)
-	end
-
-	displayFrame.InputBegan:Connect(function(input)
-		if isClick(input) then
-			if outer.Visible then
-				picker:Hide()
-			else
-				picker:Show()
-			end
+	displayFrame.MouseButton1Click:Connect(function()
+		if outer.Visible then
+			picker:Hide()
+		else
+			picker:Show()
 		end
 	end)
 
