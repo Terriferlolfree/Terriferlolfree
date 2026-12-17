@@ -1,0 +1,580 @@
+local UserInputService = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
+
+local ParentTarget = CoreGui
+pcall(function()
+	if gethui then
+		ParentTarget = gethui()
+	end
+end)
+
+local Theme = {
+	PanelBg = Color3.fromRGB(28, 28, 31),
+	GroupBg = Color3.fromRGB(21, 21, 24),
+	TabIdle = Color3.fromRGB(25, 25, 28),
+	TabActive = Color3.fromRGB(39, 39, 44),
+	ButtonBg = Color3.fromRGB(32, 32, 36),
+	ButtonAccent = Color3.fromRGB(48, 39, 62),
+	Border = Color3.fromRGB(68, 68, 76),
+	InnerLine = Color3.fromRGB(12, 12, 14),
+	AccentLine = Color3.fromRGB(132, 104, 172),
+	Text = Color3.fromRGB(204, 204, 210),
+	MutedText = Color3.fromRGB(115, 115, 122),
+	CheckFill = Color3.fromRGB(26, 26, 30),
+	SliderFill = Color3.fromRGB(88, 68, 114),
+	OrangeSwatch = Color3.fromRGB(235, 152, 12),
+	TanCheckerA = Color3.fromRGB(196, 134, 92),
+	TanCheckerB = Color3.fromRGB(138, 88, 56),
+	BlueSwatch = Color3.fromRGB(8, 24, 235),
+	MobileToggleBorder = Color3.fromRGB(126, 126, 250),
+}
+
+local Library = {}
+Library.__index = Library
+
+local WindowObj = {}
+WindowObj.__index = WindowObj
+
+local TabObj = {}
+TabObj.__index = TabObj
+
+local GroupObj = {}
+GroupObj.__index = GroupObj
+
+local function makeDraggable(frame, handle)
+	local dragging = false
+	local dragStart = Vector2.zero
+	local startPos = UDim2.new()
+	local activeInput = nil
+	local target = handle or frame
+
+	target.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			if activeInput then return end
+			dragging = true
+			activeInput = input
+			dragStart = input.Position
+			startPos = frame.Position
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and input == activeInput and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType.Touch) then
+			local delta = input.Position - dragStart
+			frame.Position = UDim2.new(
+				startPos.X.Scale,
+				startPos.X.Offset + delta.X,
+				startPos.Y.Scale,
+				startPos.Y.Offset + delta.Y
+			)
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if input == activeInput then
+			dragging = false
+			activeInput = nil
+		end
+	end)
+end
+
+local function styleFrame(inst, bg, border, topAccentColor)
+	inst.BackgroundColor3 = bg
+	inst.BorderSizePixel = 1
+	inst.BorderColor3 = border or Theme.Border
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Theme.InnerLine
+	stroke.Thickness = 1
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Parent = inst
+
+	local topBarAccent = nil
+	if topAccentColor then
+		topBarAccent = Instance.new("Frame")
+		topBarAccent.Name = "TopAccentLine"
+		topBarAccent.Size = UDim2.new(1, 0, 0, 2)
+		topBarAccent.Position = UDim2.fromOffset(0, 0)
+		topBarAccent.BackgroundColor3 = topAccentColor
+		topBarAccent.BorderSizePixel = 0
+		topBarAccent.ZIndex = (inst.ZIndex or 1) + 2
+		topBarAccent.Parent = inst
+	end
+
+	return topBarAccent
+end
+
+function Library:CreateWindow(config)
+	config = config or {}
+	local titleText = config.Title or "fracture"
+	local autoShow = (config.AutoShow ~= false)
+
+	for _, old in ipairs(ParentTarget:GetChildren()) do
+		if old.Name == "FractureMobileUI" then
+			old:Destroy()
+		end
+	end
+
+	local self = setmetatable({}, WindowObj)
+	self.Tabs = {}
+	self.ActiveTab = nil
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "FractureMobileUI"
+	gui.ResetOnSpawn = false
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.IgnoreGuiInset = true
+	gui.Parent = ParentTarget
+	self.Gui = gui
+
+	local mobileToggle = Instance.new("TextButton")
+	mobileToggle.Name = "MobileToggle"
+	mobileToggle.Size = UDim2.fromOffset(76, 32)
+	mobileToggle.Position = UDim2.new(0, 10, 0.5, -16)
+	mobileToggle.Font = Enum.Font.Code
+	mobileToggle.Text = titleText
+	mobileToggle.TextSize = 13
+	mobileToggle.TextColor3 = Theme.Text
+	mobileToggle.AutoButtonColor = false
+	mobileToggle.ZIndex = 30
+	styleFrame(mobileToggle, Theme.PanelBg, Theme.MobileToggleBorder, Theme.AccentLine)
+	mobileToggle.Parent = gui
+	makeDraggable(mobileToggle, mobileToggle)
+
+	local topBar = Instance.new("Frame")
+	topBar.Name = "TopBar"
+	topBar.Size = UDim2.new(1, 0, 0, 24)
+	topBar.Position = UDim2.fromOffset(0, 0)
+	topBar.Visible = autoShow
+	styleFrame(topBar, Theme.PanelBg, Theme.Border, Theme.AccentLine)
+	topBar.Parent = gui
+	self.TopBar = topBar
+
+	local brand = Instance.new("TextLabel")
+	brand.Size = UDim2.fromOffset(74, 24)
+	brand.Position = UDim2.fromOffset(6, 0)
+	brand.BackgroundTransparency = 1
+	brand.Font = Enum.Font.Code
+	brand.Text = titleText
+	brand.TextXAlignment = Enum.TextXAlignment.Left
+	brand.TextSize = 14
+	brand.TextColor3 = Theme.Text
+	brand.Parent = topBar
+
+	local topItems = {
+		{ Text = "Main", W = 48, X = 80 },
+		{ Text = "Explorer", W = 74, X = 132 },
+		{ Text = "Script Editor", W = 104, X = 210 },
+	}
+	for _, item in ipairs(topItems) do
+		local b = Instance.new("TextButton")
+		b.Size = UDim2.fromOffset(item.W, 18)
+		b.Position = UDim2.fromOffset(item.X, 3)
+		b.Font = Enum.Font.Code
+		b.Text = item.Text
+		b.TextSize = 12
+		b.TextColor3 = Theme.Text
+		b.AutoButtonColor = false
+		styleFrame(b, Theme.TabIdle, Theme.Border)
+		b.Parent = topBar
+		if item.Text == "Main" then
+			b.MouseButton1Click:Connect(function()
+				self.Window.Visible = not self.Window.Visible
+			end)
+		end
+	end
+
+	local watermark = Instance.new("Frame")
+	watermark.Name = "Watermark"
+	watermark.Size = UDim2.fromOffset(238, 28)
+	watermark.Position = UDim2.fromOffset(10, 58)
+	watermark.Visible = autoShow
+	styleFrame(watermark, Theme.GroupBg, Theme.Border, Theme.AccentLine)
+	watermark.Parent = gui
+	self.Watermark = watermark
+	makeDraggable(watermark, watermark)
+
+	local wmLbl = Instance.new("TextLabel")
+	wmLbl.Size = UDim2.new(1, -10, 1, 0)
+	wmLbl.Position = UDim2.fromOffset(6, 0)
+	wmLbl.BackgroundTransparency = 1
+	wmLbl.Font = Enum.Font.Code
+	wmLbl.Text = config.Watermark or "So this is a watermark, say some shi"
+	wmLbl.TextXAlignment = Enum.TextXAlignment.Left
+	wmLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	wmLbl.TextSize = 13
+	wmLbl.TextColor3 = Theme.Text
+	wmLbl.Parent = watermark
+
+	local window = Instance.new("Frame")
+	window.Name = "MainWindow"
+	window.Size = UDim2.fromOffset(446, 516)
+	window.Position = UDim2.new(0.5, -223, 0.5, -258)
+	window.Visible = autoShow
+	styleFrame(window, Theme.PanelBg, Theme.Border, Theme.AccentLine)
+	window.Parent = gui
+	self.Window = window
+	makeDraggable(window, window)
+
+	local scale = Instance.new("UIScale")
+	scale.Parent = window
+
+	local wmScale = Instance.new("UIScale")
+	wmScale.Parent = watermark
+
+	local function refreshLayout()
+		local cam = workspace.CurrentCamera
+		if not cam then return end
+		local vp = cam.ViewportSize
+		local s = math.clamp(math.min((vp.X - 96) / 446, (vp.Y - 40) / 516), 0.55, 1)
+		scale.Scale = s
+		wmScale.Scale = math.clamp(s, 0.72, 1)
+		window.Position = UDim2.new(0.5, -(446 * s) / 2, 0.5, -(516 * s) / 2)
+		watermark.Position = UDim2.fromOffset(10, 58)
+	end
+
+	refreshLayout()
+	if workspace.CurrentCamera then
+		workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(refreshLayout)
+	end
+
+	local winTitle = Instance.new("TextLabel")
+	winTitle.Size = UDim2.new(1, -12, 0, 20)
+	winTitle.Position = UDim2.fromOffset(6, 3)
+	winTitle.BackgroundTransparency = 1
+	winTitle.Font = Enum.Font.Code
+	winTitle.Text = titleText
+	winTitle.TextXAlignment = Enum.TextXAlignment.Left
+	winTitle.TextSize = 13
+	winTitle.TextColor3 = Theme.Text
+	winTitle.Parent = window
+
+	local tabBar = Instance.new("Frame")
+	tabBar.Size = UDim2.new(1, -12, 0, 26)
+	tabBar.Position = UDim2.fromOffset(6, 24)
+	tabBar.BackgroundTransparency = 1
+	tabBar.Parent = window
+	self.TabBar = tabBar
+
+	local content = Instance.new("Frame")
+	content.Size = UDim2.new(1, -12, 1, -58)
+	content.Position = UDim2.fromOffset(6, 52)
+	content.BackgroundTransparency = 1
+	content.Parent = window
+	self.Content = content
+
+	mobileToggle.MouseButton1Click:Connect(function()
+		self:SetVisible(not self.Window.Visible)
+	end)
+
+	return self
+end
+
+function WindowObj:SetVisible(state)
+	self.Window.Visible = state
+	self.Watermark.Visible = state
+	self.TopBar.Visible = state
+end
+function WindowObj:AddTab(name)
+	local btn = Instance.new("TextButton")
+	btn.Font = Enum.Font.Code
+	btn.Text = name
+	btn.TextSize = 13
+	btn.TextColor3 = Theme.Text
+	btn.AutoButtonColor = false
+	local topLine = styleFrame(btn, Theme.TabIdle, Theme.Border, Theme.AccentLine)
+	topLine.Visible = false
+	btn.Parent = self.TabBar
+
+	local page = Instance.new("Frame")
+	page.Size = UDim2.fromScale(1, 1)
+	page.BackgroundTransparency = 1
+	page.Visible = false
+	page.Parent = self.Content
+
+	local tab = setmetatable({
+		Name = name,
+		Button = btn,
+		Page = page,
+		Accent = topLine,
+		Window = self,
+	}, TabObj)
+
+	table.insert(self.Tabs, tab)
+
+	for i, t in ipairs(self.Tabs) do
+		t.Button.Size = UDim2.new(1 / #self.Tabs, 0, 1, 0)
+		t.Button.Position = UDim2.new((i - 1) / #self.Tabs, 0, 0, 0)
+	end
+
+	local function activate()
+		self.ActiveTab = tab
+		for _, t in ipairs(self.Tabs) do
+			local active = (t == tab)
+			t.Page.Visible = active
+			t.Button.BackgroundColor3 = active and Theme.TabActive or Theme.TabIdle
+			if t.Accent then
+				t.Accent.Visible = active
+			end
+		end
+	end
+
+	btn.MouseButton1Click:Connect(activate)
+	if #self.Tabs == 1 then
+		activate()
+	end
+
+	return tab
+end
+
+function TabObj:AddGroup(opts)
+	opts = opts or {}
+	local size = opts.Size or UDim2.new(0.5, -4, 1, 0)
+	local pos = opts.Position or UDim2.fromOffset(0, 0)
+	local subNames = opts.SubTabs or { "Main" }
+
+	local box = Instance.new("Frame")
+	box.Size = size
+	box.Position = pos
+	styleFrame(box, Theme.GroupBg, Theme.Border)
+	box.Parent = self.Page
+
+	local scroll = Instance.new("ScrollingFrame")
+	scroll.Size = UDim2.new(1, -4, 1, -26)
+	scroll.Position = UDim2.fromOffset(2, 23)
+	scroll.BackgroundTransparency = 1
+	scroll.ScrollBarThickness = 2
+	scroll.CanvasSize = UDim2.fromOffset(0, opts.CanvasHeight or 260)
+	scroll.Parent = box
+
+	local pages = {}
+	local btns = {}
+	local accents = {}
+
+	for i, sName in ipairs(subNames) do
+		local isFirst = (i == 1)
+		local sb = Instance.new("TextButton")
+		sb.Size = UDim2.new(1 / #subNames, 0, 0, 21)
+		sb.Position = UDim2.new((i - 1) / #subNames, 0, 0, 0)
+		sb.Font = Enum.Font.Code
+		sb.Text = sName
+		sb.TextSize = 12
+		sb.TextColor3 = Theme.Text
+		sb.AutoButtonColor = false
+		local subAccent = styleFrame(sb, isFirst and Theme.TabActive or Theme.TabIdle, Theme.Border, Theme.AccentLine)
+		subAccent.Visible = isFirst
+		sb.Parent = box
+		table.insert(btns, sb)
+		table.insert(accents, subAccent)
+
+		local sp = Instance.new("Frame")
+		sp.Size = UDim2.fromScale(1, 1)
+		sp.BackgroundTransparency = 1
+		sp.Visible = isFirst
+		sp.Parent = scroll
+		table.insert(pages, sp)
+
+		sb.MouseButton1Click:Connect(function()
+			for idx, p in ipairs(pages) do
+				local on = (idx == i)
+				p.Visible = on
+				btns[idx].BackgroundColor3 = on and Theme.TabActive or Theme.TabIdle
+				accents[idx].Visible = on
+			end
+		end)
+	end
+
+	return setmetatable({
+		Box = box,
+		SubPages = pages,
+		Theme = Theme,
+	}, GroupObj)
+end
+function GroupObj:AddCheckbox(subIdx, y, text, defaultVal, swatches, callback)
+	local parent = self.SubPages[subIdx or 1]
+	if not parent then return end
+	local active = defaultVal or false
+
+	local box = Instance.new("TextButton")
+	box.Size = UDim2.fromOffset(16, 16)
+	box.Position = UDim2.fromOffset(8, y + 1)
+	box.Font = Enum.Font.Code
+	box.Text = active and "✓" or ""
+	box.TextSize = 12
+	box.TextColor3 = Theme.Text
+	box.AutoButtonColor = false
+	styleFrame(box, active and Theme.SliderFill or Theme.CheckFill, Theme.Border)
+	box.Parent = parent
+
+	local lbl = Instance.new("TextButton")
+	lbl.Size = UDim2.new(1, -110, 0, 18)
+	lbl.Position = UDim2.fromOffset(30, y)
+	lbl.BackgroundTransparency = 1
+	lbl.Font = Enum.Font.Code
+	lbl.Text = text
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.TextSize = 13
+	lbl.TextColor3 = Theme.Text
+	lbl.Parent = parent
+
+	local function flip()
+		active = not active
+		box.Text = active and "✓" or ""
+		box.BackgroundColor3 = active and Theme.SliderFill or Theme.CheckFill
+		if callback then callback(active) end
+	end
+
+	box.MouseButton1Click:Connect(flip)
+	lbl.MouseButton1Click:Connect(flip)
+
+	if swatches then
+		for i, sw in ipairs(swatches) do
+			local swBox = Instance.new("Frame")
+			swBox.Size = UDim2.fromOffset(34, 15)
+			swBox.Position = UDim2.new(1, -42 - (i - 1) * 44, 0, y + 1)
+			swBox.ClipsDescendants = true
+			styleFrame(swBox, sw.A, Theme.Border)
+			swBox.Parent = parent
+
+			if sw.Checker then
+				for r = 0, 2 do
+					for c = 0, 4 do
+						if (r + c) % 2 == 1 then
+							local cell = Instance.new("Frame")
+							cell.Size = UDim2.fromOffset(7, 5)
+							cell.Position = UDim2.fromOffset(c * 7, r * 5)
+							cell.BackgroundColor3 = sw.B
+							cell.BorderSizePixel = 0
+							cell.Parent = swBox
+						end
+					end
+				end
+			end
+		end
+	end
+end
+
+function GroupObj:AddDropdown(subIdx, y, items, defaultIdx, callback)
+	local parent = self.SubPages[subIdx or 1]
+	if not parent then return end
+	local idx = defaultIdx or 1
+
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, -16, 0, 22)
+	btn.Position = UDim2.fromOffset(8, y)
+	btn.Font = Enum.Font.Code
+	btn.Text = "  " .. items[idx]
+	btn.TextXAlignment = Enum.TextXAlignment.Left
+	btn.TextSize = 13
+	btn.TextColor3 = Theme.Text
+	btn.AutoButtonColor = false
+	styleFrame(btn, Theme.TabIdle, Theme.Border)
+	btn.Parent = parent
+
+	local arrow = Instance.new("TextLabel")
+	arrow.Size = UDim2.fromOffset(16, 22)
+	arrow.Position = UDim2.new(1, -22, 0, y)
+	arrow.BackgroundTransparency = 1
+	arrow.Font = Enum.Font.Code
+	arrow.Text = "▾"
+	arrow.TextSize = 12
+	arrow.TextColor3 = Theme.Text
+	arrow.Parent = parent
+
+	btn.MouseButton1Click:Connect(function()
+		idx = (idx % #items) + 1
+		btn.Text = "  " .. items[idx]
+		if callback then callback(items[idx], idx) end
+	end)
+end
+
+function GroupObj:AddSlider(subIdx, y, label, minV, maxV, curV, callback)
+	local parent = self.SubPages[subIdx or 1]
+	if not parent then return end
+
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(0.62, -8, 0, 16)
+	title.Position = UDim2.fromOffset(8, y)
+	title.BackgroundTransparency = 1
+	title.Font = Enum.Font.Code
+	title.Text = label
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.TextSize = 13
+	title.TextColor3 = Theme.Text
+	title.Parent = parent
+
+	local valLbl = Instance.new("TextLabel")
+	valLbl.Size = UDim2.new(0.38, -8, 0, 16)
+	valLbl.Position = UDim2.new(0.62, 0, 0, y)
+	valLbl.BackgroundTransparency = 1
+	valLbl.Font = Enum.Font.Code
+	valLbl.Text = string.format("%.3f", curV)
+	valLbl.TextXAlignment = Enum.TextXAlignment.Right
+	valLbl.TextSize = 13
+	valLbl.TextColor3 = Theme.MutedText
+	valLbl.Parent = parent
+
+	local bar = Instance.new("Frame")
+	bar.Size = UDim2.new(1, -16, 0, 11)
+	bar.Position = UDim2.fromOffset(8, y + 19)
+	styleFrame(bar, Theme.CheckFill, Theme.Border)
+	bar.Parent = parent
+
+	local pct0 = math.clamp((curV - minV) / (maxV - minV), 0, 1)
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.new(pct0, 0, 1, 0)
+	fill.BackgroundColor3 = Theme.SliderFill
+	fill.BorderSizePixel = 0
+	fill.Parent = bar
+
+	local holding = false
+	local function updateAt(x)
+		local p = math.clamp((x - bar.AbsolutePosition.X) / math.max(bar.AbsoluteSize.X, 1), 0, 1)
+		fill.Size = UDim2.new(p, 0, 1, 0)
+		local val = minV + (maxV - minV) * p
+		valLbl.Text = string.format("%.3f", val)
+		if callback then callback(val) end
+	end
+
+	bar.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			holding = true
+			updateAt(input.Position.X)
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if holding and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			updateAt(input.Position.X)
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			holding = false
+		end
+	end)
+end
+
+function GroupObj:AddButton(subIdx, y, w, text, isAccent, callback)
+	local parent = self.SubPages[subIdx or 1]
+	if not parent then return end
+
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.fromOffset(w, 22)
+	b.Position = UDim2.fromOffset(8, y)
+	b.Font = Enum.Font.Code
+	b.Text = text
+	b.TextSize = 13
+	b.TextColor3 = Theme.Text
+	b.AutoButtonColor = false
+	styleFrame(b, isAccent and Theme.ButtonAccent or Theme.ButtonBg, Theme.Border)
+	b.Parent = parent
+	if callback then
+		b.MouseButton1Click:Connect(callback)
+	end
+	return b
+end
+
+getgenv().FractureUI = Library
+return Library
