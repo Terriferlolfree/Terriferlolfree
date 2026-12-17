@@ -25,7 +25,6 @@ local Theme = {
 	MobileToggleBorder = Color3.fromRGB(126, 126, 250),
 }
 
-local ActiveTouches = {}
 local function isTouch(input)
 	return input.UserInputType == Enum.UserInputType.Touch
 end
@@ -33,22 +32,18 @@ local function isClick(input)
 	return input.UserInputType == Enum.UserInputType.MouseButton1 or isTouch(input)
 end
 
-UserInputService.InputBegan:Connect(function(input)
-	if isTouch(input) then
-		ActiveTouches[input] = true
-	end
-end)
-UserInputService.InputEnded:Connect(function(input)
-	if isTouch(input) then
-		ActiveTouches[input] = nil
-	end
-end)
-
 local Library = {
 	OpenedPickers = {},
 	Options = getgenv().Options or {},
+	Locked = false,
+	Connections = {},
 }
 getgenv().Options = Library.Options
+
+local function trackConn(conn)
+	table.insert(Library.Connections, conn)
+	return conn
+end
 
 local WindowObj = {}
 WindowObj.__index = WindowObj
@@ -59,23 +54,32 @@ TabObj.__index = TabObj
 local GroupObj = {}
 GroupObj.__index = GroupObj
 
-local function makeDraggable(frame, handle)
+local function makeDraggable(frame, handle, isLockedFn, onDragStart)
 	local dragging = false
 	local dragStart = Vector2.zero
 	local startPos = UDim2.new()
 	local activeInput = nil
 	local target = handle or frame
 
-	target.InputBegan:Connect(function(input)
+	trackConn(target.InputBegan:Connect(function(input)
+		if isLockedFn and isLockedFn() then return end
 		if isClick(input) and not activeInput then
 			dragging = true
 			activeInput = input
 			dragStart = Vector2.new(input.Position.X, input.Position.Y)
 			startPos = frame.Position
+			if onDragStart then
+				onDragStart()
+			end
 		end
-	end)
+	end))
 
-	UserInputService.InputChanged:Connect(function(input)
+	trackConn(UserInputService.InputChanged:Connect(function(input)
+		if isLockedFn and isLockedFn() then
+			dragging = false
+			activeInput = nil
+			return
+		end
 		if dragging and input == activeInput and (input.UserInputType == Enum.UserInputType.MouseMovement or isTouch(input)) then
 			local delta = Vector2.new(input.Position.X, input.Position.Y) - dragStart
 			frame.Position = UDim2.new(
@@ -85,14 +89,14 @@ local function makeDraggable(frame, handle)
 				startPos.Y.Offset + delta.Y
 			)
 		end
-	end)
+	end))
 
-	UserInputService.InputEnded:Connect(function(input)
+	trackConn(UserInputService.InputEnded:Connect(function(input)
 		if input == activeInput then
 			dragging = false
 			activeInput = nil
 		end
-	end)
+	end))
 end
 
 local function styleFrame(inst, bg, border, topAccentColor)
@@ -146,6 +150,8 @@ function Library:CreateWindow(config)
 	local self = setmetatable({}, WindowObj)
 	self.Tabs = {}
 	self.ActiveTab = nil
+	self.Locked = false
+	self._pinnedPositions = {}
 
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "FractureMobileUI"
@@ -156,10 +162,14 @@ function Library:CreateWindow(config)
 	self.Gui = gui
 	Library.ScreenGui = gui
 
+	local function isUiLocked()
+		return self.Locked or Library.Locked
+	end
+
 	local mobileToggle = Instance.new("TextButton")
 	mobileToggle.Name = "MobileToggle"
-	mobileToggle.Size = UDim2.fromOffset(76, 32)
-	mobileToggle.Position = UDim2.new(0, 10, 0.5, -16)
+	mobileToggle.Size = UDim2.fromOffset(76, 30)
+	mobileToggle.Position = UDim2.new(0, 10, 0.5, -17)
 	mobileToggle.Font = Enum.Font.Code
 	mobileToggle.Text = titleText
 	mobileToggle.TextSize = 13
@@ -168,7 +178,21 @@ function Library:CreateWindow(config)
 	mobileToggle.ZIndex = 30
 	styleFrame(mobileToggle, Theme.PanelBg, Theme.MobileToggleBorder, Theme.AccentLine)
 	mobileToggle.Parent = gui
-	makeDraggable(mobileToggle, mobileToggle)
+	self.MobileToggle = mobileToggle
+
+	local floatingLock = Instance.new("TextButton")
+	floatingLock.Name = "FloatingLockToggle"
+	floatingLock.Size = UDim2.fromOffset(76, 26)
+	floatingLock.Position = UDim2.new(0, 10, 0.5, 17)
+	floatingLock.Font = Enum.Font.Code
+	floatingLock.Text = "Lock: OFF"
+	floatingLock.TextSize = 12
+	floatingLock.TextColor3 = Theme.Text
+	floatingLock.AutoButtonColor = false
+	floatingLock.ZIndex = 31
+	styleFrame(floatingLock, Theme.PanelBg, Theme.Border)
+	floatingLock.Parent = gui
+	self.FloatingLock = floatingLock
 
 	local topBar = Instance.new("Frame")
 	topBar.Name = "TopBar"
@@ -209,7 +233,6 @@ function Library:CreateWindow(config)
 	styleFrame(watermark, Theme.GroupBg, Theme.Border, Theme.AccentLine)
 	watermark.Parent = gui
 	self.Watermark = watermark
-	makeDraggable(watermark, watermark)
 
 	local wmLbl = Instance.new("TextLabel")
 	wmLbl.Size = UDim2.new(1, -10, 1, 0)
@@ -231,7 +254,6 @@ function Library:CreateWindow(config)
 	styleFrame(window, Theme.PanelBg, Theme.Border, Theme.AccentLine)
 	window.Parent = gui
 	self.Window = window
-	makeDraggable(window, window)
 
 	local scale = Instance.new("UIScale")
 	scale.Parent = window
@@ -239,7 +261,17 @@ function Library:CreateWindow(config)
 	local wmScale = Instance.new("UIScale")
 	wmScale.Parent = watermark
 
+	local function capturePinnedPositions()
+		table.clear(self._pinnedPositions)
+		for _, frame in ipairs({ window, mobileToggle, floatingLock, watermark, topBar }) do
+			if frame and frame.Parent then
+				self._pinnedPositions[frame] = frame.Position
+			end
+		end
+	end
+
 	local function refreshLayout()
+		if isUiLocked() then return end
 		local cam = workspace.CurrentCamera
 		if not cam then return end
 		local vp = cam.ViewportSize
@@ -248,12 +280,104 @@ function Library:CreateWindow(config)
 		wmScale.Scale = math.clamp(s, 0.72, 1)
 		window.Position = UDim2.new(0.5, -(446 * s) / 2, 0.5, -(516 * s) / 2)
 		watermark.Position = UDim2.fromOffset(10, 58)
+		capturePinnedPositions()
 	end
 
 	refreshLayout()
 	if workspace.CurrentCamera then
-		workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(refreshLayout)
+		trackConn(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(refreshLayout))
 	end
+
+	makeDraggable(window, window, isUiLocked)
+	makeDraggable(mobileToggle, mobileToggle, isUiLocked)
+	makeDraggable(watermark, watermark, isUiLocked)
+
+	-- Floating Lock toggle can be dragged when unlocked; tapping toggles lock state
+	local lockDrag = false
+	local lockStart = Vector2.zero
+	local lockOrigPos = UDim2.new()
+	local lockInput = nil
+	local lockDragged = false
+
+	trackConn(floatingLock.InputBegan:Connect(function(input)
+		if isClick(input) and not lockInput then
+			if not isUiLocked() then
+				lockDrag = true
+				lockDragged = false
+				lockInput = input
+				lockStart = Vector2.new(input.Position.X, input.Position.Y)
+				lockOrigPos = floatingLock.Position
+			end
+		end
+	end))
+
+	trackConn(UserInputService.InputChanged:Connect(function(input)
+		if lockDrag and input == lockInput and (input.UserInputType == Enum.UserInputType.MouseMovement or isTouch(input)) then
+			if isUiLocked() then
+				lockDrag = false
+				lockInput = nil
+				return
+			end
+			local delta = Vector2.new(input.Position.X, input.Position.Y) - lockStart
+			if delta.Magnitude > 5 then
+				lockDragged = true
+			end
+			floatingLock.Position = UDim2.new(
+				lockOrigPos.X.Scale,
+				lockOrigPos.X.Offset + delta.X,
+				lockOrigPos.Y.Scale,
+				lockOrigPos.Y.Offset + delta.Y
+			)
+		end
+	end))
+
+	trackConn(UserInputService.InputEnded:Connect(function(input)
+		if input == lockInput then
+			lockDrag = false
+			lockInput = nil
+		end
+		if isUiLocked() and isClick(input) then
+			for frame, pos in pairs(self._pinnedPositions) do
+				if frame and frame.Parent then
+					frame.Position = pos
+				end
+			end
+		end
+	end))
+
+	trackConn(UserInputService.InputChanged:Connect(function(input)
+		if isUiLocked() and (input.UserInputType == Enum.UserInputType.MouseMovement or isTouch(input)) then
+			for frame, pos in pairs(self._pinnedPositions) do
+				if frame and frame.Parent then
+					frame.Position = pos
+				end
+			end
+		end
+	end))
+
+	function self:SetLocked(state)
+		local locked = (state == true)
+		self.Locked = locked
+		Library.Locked = locked
+		capturePinnedPositions()
+		if locked then
+			floatingLock.Text = "Lock: ON"
+			floatingLock.BackgroundColor3 = Theme.ButtonAccent
+			floatingLock.BorderColor3 = Theme.MobileToggleBorder
+		else
+			floatingLock.Text = "Lock: OFF"
+			floatingLock.BackgroundColor3 = Theme.PanelBg
+			floatingLock.BorderColor3 = Theme.Border
+		end
+	end
+
+	trackConn(floatingLock.MouseButton1Click:Connect(function()
+		if lockDragged then
+			lockDragged = false
+			return
+		end
+		self:SetLocked(not isUiLocked())
+	end))
 
 	local winTitle = Instance.new("TextLabel")
 	winTitle.Size = UDim2.new(1, -12, 0, 20)
@@ -284,16 +408,16 @@ function Library:CreateWindow(config)
 	content.Parent = window
 	self.Content = content
 
-	mainTopBtn.MouseButton1Click:Connect(function()
+	trackConn(mainTopBtn.MouseButton1Click:Connect(function()
 		self.Window.Visible = not self.Window.Visible
 		if not self.Window.Visible then
 			closeAllPickers()
 		end
-	end)
+	end))
 
-	mobileToggle.MouseButton1Click:Connect(function()
+	trackConn(mobileToggle.MouseButton1Click:Connect(function()
 		self:SetVisible(not self.Window.Visible)
-	end)
+	end))
 
 	return self
 end
@@ -304,6 +428,20 @@ function WindowObj:SetVisible(state)
 	self.TopBar.Visible = state
 	if not state then
 		closeAllPickers()
+	end
+end
+
+function WindowObj:Unload()
+	closeAllPickers()
+	self:SetLocked(false)
+	for _, conn in ipairs(Library.Connections) do
+		pcall(function()
+			conn:Disconnect()
+		end)
+	end
+	table.clear(Library.Connections)
+	if self.Gui and self.Gui.Parent then
+		self.Gui:Destroy()
 	end
 end
 
@@ -356,7 +494,7 @@ function WindowObj:AddTab(name)
 		end
 	end
 
-	btn.MouseButton1Click:Connect(activate)
+	trackConn(btn.MouseButton1Click:Connect(activate))
 	if #self.Tabs == 1 then
 		activate()
 	end
@@ -415,7 +553,7 @@ function TabObj:AddGroup(opts)
 		sp.Parent = scroll
 		table.insert(pages, sp)
 
-		sb.MouseButton1Click:Connect(function()
+		trackConn(sb.MouseButton1Click:Connect(function()
 			closeAllPickers()
 			for idx, p in ipairs(pages) do
 				local on = (idx == i)
@@ -423,7 +561,7 @@ function TabObj:AddGroup(opts)
 				btns[idx].BackgroundColor3 = on and Theme.TabActive or Theme.TabIdle
 				accents[idx].Visible = on
 			end
-		end)
+		end))
 	end
 
 	return setmetatable({
@@ -614,10 +752,10 @@ local function attachColorPicker(parentFrame, idx, info, rightOffset)
 		pBtn.ZIndex = 43
 		pBtn.Parent = presetRow
 
-		pBtn.MouseButton1Click:Connect(function()
+		trackConn(pBtn.MouseButton1Click:Connect(function()
 			picker:SetHSVFromRGB(pCol)
 			picker:Display()
-		end)
+		end))
 	end
 
 	local hexBoxFrame = Instance.new("Frame")
@@ -725,9 +863,9 @@ local function attachColorPicker(parentFrame, idx, info, rightOffset)
 		end
 	end
 
-	closeBtn.MouseButton1Click:Connect(function()
+	trackConn(closeBtn.MouseButton1Click:Connect(function()
 		picker:Hide()
-	end)
+	end))
 
 	local function applySV(pos)
 		local minX = svMap.AbsolutePosition.X
@@ -757,33 +895,33 @@ local function attachColorPicker(parentFrame, idx, info, rightOffset)
 	local activeTarget = nil
 	local activeInput = nil
 
-	svMap.InputBegan:Connect(function(input)
+	trackConn(svMap.InputBegan:Connect(function(input)
 		if isClick(input) then
 			activeTarget = "SV"
 			activeInput = input
 			applySV(input.Position)
 		end
-	end)
+	end))
 
-	hueInner.InputBegan:Connect(function(input)
+	trackConn(hueInner.InputBegan:Connect(function(input)
 		if isClick(input) then
 			activeTarget = "HUE"
 			activeInput = input
 			applyHue(input.Position)
 		end
-	end)
+	end))
 
 	if transInner then
-		transInner.InputBegan:Connect(function(input)
+		trackConn(transInner.InputBegan:Connect(function(input)
 			if isClick(input) then
 				activeTarget = "TRANS"
 				activeInput = input
 				applyTrans(input.Position)
 			end
-		end)
+		end))
 	end
 
-	UserInputService.InputChanged:Connect(function(input)
+	trackConn(UserInputService.InputChanged:Connect(function(input)
 		if activeTarget and input == activeInput and (input.UserInputType == Enum.UserInputType.MouseMovement or isTouch(input)) then
 			if activeTarget == "SV" then
 				applySV(input.Position)
@@ -793,7 +931,7 @@ local function attachColorPicker(parentFrame, idx, info, rightOffset)
 				applyTrans(input.Position)
 			end
 		end
-	end)
+	end))
 
 	local function insideRect(pos, inst)
 		if not inst or not inst.Visible then return false end
@@ -802,7 +940,7 @@ local function attachColorPicker(parentFrame, idx, info, rightOffset)
 		return pos.X >= ap.X and pos.X <= ap.X + as.X and pos.Y >= ap.Y and pos.Y <= ap.Y + as.Y
 	end
 
-	UserInputService.InputEnded:Connect(function(input)
+	trackConn(UserInputService.InputEnded:Connect(function(input)
 		if input == activeInput then
 			activeTarget = nil
 			activeInput = nil
@@ -813,9 +951,9 @@ local function attachColorPicker(parentFrame, idx, info, rightOffset)
 				picker:Hide()
 			end
 		end
-	end)
+	end))
 
-	hexBox.FocusLost:Connect(function(enter)
+	trackConn(hexBox.FocusLost:Connect(function(enter)
 		if enter then
 			local ok, col = pcall(Color3.fromHex, hexBox.Text)
 			if ok and typeof(col) == "Color3" then
@@ -823,9 +961,9 @@ local function attachColorPicker(parentFrame, idx, info, rightOffset)
 			end
 		end
 		picker:Display()
-	end)
+	end))
 
-	rgbBox.FocusLost:Connect(function(enter)
+	trackConn(rgbBox.FocusLost:Connect(function(enter)
 		if enter then
 			local r, g, b = rgbBox.Text:match("(%d+),%s*(%d+),%s*(%d+)")
 			if r and g and b then
@@ -833,15 +971,15 @@ local function attachColorPicker(parentFrame, idx, info, rightOffset)
 			end
 		end
 		picker:Display()
-	end)
+	end))
 
-	displayFrame.MouseButton1Click:Connect(function()
+	trackConn(displayFrame.MouseButton1Click:Connect(function()
 		if outer.Visible then
 			picker:Hide()
 		else
 			picker:Show()
 		end
-	end)
+	end))
 
 	picker:Display()
 	if idx then
@@ -903,8 +1041,8 @@ function GroupObj:AddCheckbox(subIdx, y, text, defaultVal, swatches, callback)
 		if callback then callback(active) end
 	end
 
-	box.MouseButton1Click:Connect(flip)
-	lbl.MouseButton1Click:Connect(flip)
+	trackConn(box.MouseButton1Click:Connect(flip))
+	trackConn(lbl.MouseButton1Click:Connect(flip))
 
 	if swatches then
 		for i, sw in ipairs(swatches) do
@@ -934,11 +1072,11 @@ function GroupObj:AddDropdown(subIdx, y, items, defaultIdx, callback)
 	styleFrame(btn, Theme.TabIdle, Theme.Border)
 	btn.Parent = parent
 
-	btn.MouseButton1Click:Connect(function()
+	trackConn(btn.MouseButton1Click:Connect(function()
 		idx = (idx % #items) + 1
 		btn.Text = "  " .. items[idx]
 		if callback then callback(items[idx], idx) end
-	end)
+	end))
 end
 
 function GroupObj:AddSlider(subIdx, y, label, minV, maxV, curV, callback)
@@ -993,24 +1131,24 @@ function GroupObj:AddSlider(subIdx, y, label, minV, maxV, curV, callback)
 		if callback then callback(val) end
 	end
 
-	bar.InputBegan:Connect(function(input)
+	trackConn(bar.InputBegan:Connect(function(input)
 		if isClick(input) then
 			holding = true
 			updateAt(input.Position.X)
 		end
-	end)
+	end))
 
-	UserInputService.InputChanged:Connect(function(input)
+	trackConn(UserInputService.InputChanged:Connect(function(input)
 		if holding and (input.UserInputType == Enum.UserInputType.MouseMovement or isTouch(input)) then
 			updateAt(input.Position.X)
 		end
-	end)
+	end))
 
-	UserInputService.InputEnded:Connect(function(input)
+	trackConn(UserInputService.InputEnded:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or isTouch(input) then
 			holding = false
 		end
-	end)
+	end))
 end
 
 function GroupObj:AddButton(subIdx, y, w, text, isAccent, callback)
@@ -1029,7 +1167,7 @@ function GroupObj:AddButton(subIdx, y, w, text, isAccent, callback)
 	styleFrame(b, isAccent and Theme.ButtonAccent or Theme.ButtonBg, Theme.Border)
 	b.Parent = parent
 	if callback then
-		b.MouseButton1Click:Connect(callback)
+		trackConn(b.MouseButton1Click:Connect(callback))
 	end
 	return b
 end
