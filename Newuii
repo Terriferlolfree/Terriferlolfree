@@ -1,4 +1,5 @@
 local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
 local CoreGui = game:GetService("CoreGui")
 
 local ParentTarget = CoreGui
@@ -29,8 +30,36 @@ local Theme = {
 	MobileToggleBorder = Color3.fromRGB(126, 126, 250),
 }
 
-local Library = {}
-Library.__index = Library
+local ActiveTouches = {}
+local function isTouch(input)
+	return input.UserInputType == Enum.UserInputType.Touch
+end
+local function isClick(input)
+	return input.UserInputType == Enum.UserInputType.MouseButton1 or isTouch(input)
+end
+local function isDown(input)
+	if isTouch(input) then
+		return ActiveTouches[input] == true and input.UserInputState ~= Enum.UserInputState.End and input.UserInputState ~= Enum.UserInputState.Cancel
+	end
+	return UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+end
+
+UserInputService.InputBegan:Connect(function(input)
+	if isTouch(input) then
+		ActiveTouches[input] = true
+	end
+end)
+UserInputService.InputEnded:Connect(function(input)
+	if isTouch(input) then
+		ActiveTouches[input] = nil
+	end
+end)
+
+local Library = {
+	OpenedFrames = {},
+	Options = getgenv().Options or {},
+}
+getgenv().Options = Library.Options
 
 local WindowObj = {}
 WindowObj.__index = WindowObj
@@ -49,18 +78,17 @@ local function makeDraggable(frame, handle)
 	local target = handle or frame
 
 	target.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			if activeInput then return end
+		if isClick(input) and not activeInput then
 			dragging = true
 			activeInput = input
-			dragStart = input.Position
+			dragStart = Vector2.new(input.Position.X, input.Position.Y)
 			startPos = frame.Position
 		end
 	end)
 
 	UserInputService.InputChanged:Connect(function(input)
-		if dragging and input == activeInput and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType.Touch) then
-			local delta = input.Position - dragStart
+		if dragging and input == activeInput and (input.UserInputType == Enum.UserInputType.MouseMovement or isTouch(input)) then
+			local delta = Vector2.new(input.Position.X, input.Position.Y) - dragStart
 			frame.Position = UDim2.new(
 				startPos.X.Scale,
 				startPos.X.Offset + delta.X,
@@ -126,6 +154,7 @@ function Library:CreateWindow(config)
 	gui.IgnoreGuiInset = true
 	gui.Parent = ParentTarget
 	self.Gui = gui
+	Library.ScreenGui = gui
 
 	local mobileToggle = Instance.new("TextButton")
 	mobileToggle.Name = "MobileToggle"
@@ -390,6 +419,336 @@ function TabObj:AddGroup(opts)
 		Theme = Theme,
 	}, GroupObj)
 end
+
+local function attachColorPicker(parentFrame, idx, info, rightOffset)
+	assert(info and info.Default, "AddColorPicker: Missing default value.")
+	local gui = Library.ScreenGui
+	if not gui then return end
+
+	local picker = {
+		Value = info.Default,
+		Transparency = info.Transparency or 0,
+		Type = "ColorPicker",
+		Title = type(info.Title) == "string" and info.Title or "Color picker",
+		Callback = info.Callback or function() end,
+		Idx = idx,
+	}
+
+	function picker:SetHSVFromRGB(col)
+		local h, s, v = Color3.toHSV(col)
+		picker.Hue, picker.Sat, picker.Vib = h, s, v
+	end
+	picker:SetHSVFromRGB(picker.Value)
+
+	local displayFrame = Instance.new("Frame")
+	displayFrame.Name = "ColorSwatch"
+	displayFrame.BackgroundColor3 = picker.Value
+	displayFrame.BorderColor3 = Color3.fromHSV(picker.Hue, picker.Sat, math.max(picker.Vib / 1.5, 0))
+	displayFrame.BorderSizePixel = 1
+	displayFrame.Size = UDim2.fromOffset(32, 15)
+	displayFrame.Position = UDim2.new(1, -(rightOffset or 40), 0.5, -7)
+	displayFrame.ZIndex = 12
+	displayFrame.Parent = parentFrame
+
+	if info.Transparency then
+		local checker = Instance.new("ImageLabel")
+		checker.Size = UDim2.fromScale(1, 1)
+		checker.BackgroundTransparency = 1
+		checker.Image = "http://www.roblox.com/asset/?id=12977615774"
+		checker.ZIndex = 11
+		checker.Parent = displayFrame
+	end
+
+	local _visible = false
+	local outer = Instance.new("Frame")
+	outer.Name = "Color"
+	outer.BackgroundColor3 = Color3.new(0, 0, 0)
+	outer.BorderColor3 = Color3.new(0, 0, 0)
+	outer.Size = UDim2.fromOffset(230, info.Transparency and 271 or 253)
+	outer.Visible = false
+	outer.ZIndex = 40
+	outer.Parent = gui
+
+	local function reposition()
+		outer.Position = UDim2.fromOffset(displayFrame.AbsolutePosition.X, displayFrame.AbsolutePosition.Y + displayFrame.AbsoluteSize.Y + 3)
+	end
+	reposition()
+	displayFrame:GetPropertyChangedSignal("AbsolutePosition"):Connect(function()
+		if not _visible then reposition() end
+	end)
+
+	local inner = Instance.new("Frame")
+	inner.BackgroundColor3 = Theme.GroupBg
+	inner.BorderColor3 = Theme.Border
+	inner.Size = UDim2.fromScale(1, 1)
+	inner.ZIndex = 41
+	inner.Parent = outer
+
+	local highlight = Instance.new("Frame")
+	highlight.BackgroundColor3 = Theme.AccentLine
+	highlight.BorderSizePixel = 0
+	highlight.Size = UDim2.new(1, 0, 0, 2)
+	highlight.ZIndex = 42
+	highlight.Parent = inner
+
+	local titleLbl = Instance.new("TextLabel")
+	titleLbl.Size = UDim2.new(1, -10, 0, 16)
+	titleLbl.Position = UDim2.fromOffset(5, 4)
+	titleLbl.BackgroundTransparency = 1
+	titleLbl.Font = Enum.Font.Code
+	titleLbl.Text = picker.Title
+	titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+	titleLbl.TextSize = 13
+	titleLbl.TextColor3 = Theme.Text
+	titleLbl.ZIndex = 42
+	titleLbl.Parent = inner
+
+	local svOuter = Instance.new("Frame")
+	svOuter.BorderColor3 = Color3.new(0, 0, 0)
+	svOuter.Position = UDim2.fromOffset(4, 25)
+	svOuter.Size = UDim2.fromOffset(200, 200)
+	svOuter.ZIndex = 42
+	svOuter.Parent = inner
+
+	local svMap = Instance.new("ImageLabel")
+	svMap.Size = UDim2.fromScale(1, 1)
+	svMap.BorderColor3 = Theme.Border
+	svMap.Image = "rbxassetid://4155801252"
+	svMap.ZIndex = 43
+	svMap.Parent = svOuter
+
+	local cursorOuter = Instance.new("ImageLabel")
+	cursorOuter.AnchorPoint = Vector2.new(0.5, 0.5)
+	cursorOuter.Size = UDim2.fromOffset(6, 6)
+	cursorOuter.BackgroundTransparency = 1
+	cursorOuter.Image = "http://www.roblox.com/asset/?id=9619665977"
+	cursorOuter.ImageColor3 = Color3.new(0, 0, 0)
+	cursorOuter.ZIndex = 45
+	cursorOuter.Parent = svMap
+
+	local cursorInner = Instance.new("ImageLabel")
+	cursorInner.Size = UDim2.fromOffset(4, 4)
+	cursorInner.Position = UDim2.fromOffset(1, 1)
+	cursorInner.BackgroundTransparency = 1
+	cursorInner.Image = "http://www.roblox.com/asset/?id=9619665977"
+	cursorInner.ZIndex = 46
+	cursorInner.Parent = cursorOuter
+
+	local hueOuter = Instance.new("Frame")
+	hueOuter.BorderColor3 = Color3.new(0, 0, 0)
+	hueOuter.Position = UDim2.fromOffset(208, 25)
+	hueOuter.Size = UDim2.fromOffset(15, 200)
+	hueOuter.ZIndex = 42
+	hueOuter.Parent = inner
+
+	local hueInner = Instance.new("Frame")
+	hueInner.BackgroundColor3 = Color3.new(1, 1, 1)
+	hueInner.BorderColor3 = Theme.Border
+	hueInner.Size = UDim2.fromScale(1, 1)
+	hueInner.ZIndex = 43
+	hueInner.Parent = hueOuter
+
+	local seq = {}
+	for h = 0, 1, 0.1 do
+		table.insert(seq, ColorSequenceKeypoint.new(h, Color3.fromHSV(h, 1, 1)))
+	end
+	local hueGrad = Instance.new("UIGradient")
+	hueGrad.Color = ColorSequence.new(seq)
+	hueGrad.Rotation = 90
+	hueGrad.Parent = hueInner
+
+	local hueCursor = Instance.new("Frame")
+	hueCursor.BackgroundColor3 = Color3.new(1, 1, 1)
+	hueCursor.AnchorPoint = Vector2.new(0, 0.5)
+	hueCursor.BorderColor3 = Color3.new(0, 0, 0)
+	hueCursor.Size = UDim2.new(1, 0, 0, 2)
+	hueCursor.ZIndex = 44
+	hueCursor.Parent = hueInner
+
+	local hexBoxFrame = Instance.new("Frame")
+	hexBoxFrame.Position = UDim2.fromOffset(4, 228)
+	hexBoxFrame.Size = UDim2.new(0.5, -6, 0, 20)
+	styleFrame(hexBoxFrame, Theme.TabIdle, Theme.Border)
+	hexBoxFrame.ZIndex = 43
+	hexBoxFrame.Parent = inner
+
+	local hexBox = Instance.new("TextBox")
+	hexBox.BackgroundTransparency = 1
+	hexBox.Position = UDim2.fromOffset(4, 0)
+	hexBox.Size = UDim2.new(1, -6, 1, 0)
+	hexBox.Font = Enum.Font.Code
+	hexBox.Text = "#FFFFFF"
+	hexBox.TextColor3 = Theme.Text
+	hexBox.TextSize = 13
+	hexBox.TextXAlignment = Enum.TextXAlignment.Left
+	hexBox.ZIndex = 44
+	hexBox.Parent = hexBoxFrame
+
+	local rgbBoxFrame = Instance.new("Frame")
+	rgbBoxFrame.Position = UDim2.new(0.5, 2, 0, 228)
+	rgbBoxFrame.Size = UDim2.new(0.5, -6, 0, 20)
+	styleFrame(rgbBoxFrame, Theme.TabIdle, Theme.Border)
+	rgbBoxFrame.ZIndex = 43
+	rgbBoxFrame.Parent = inner
+
+	local rgbBox = Instance.new("TextBox")
+	rgbBox.BackgroundTransparency = 1
+	rgbBox.Position = UDim2.fromOffset(4, 0)
+	rgbBox.Size = UDim2.new(1, -6, 1, 0)
+	rgbBox.Font = Enum.Font.Code
+	rgbBox.Text = "255, 255, 255"
+	rgbBox.TextColor3 = Theme.Text
+	rgbBox.TextSize = 13
+	rgbBox.TextXAlignment = Enum.TextXAlignment.Left
+	rgbBox.ZIndex = 44
+	rgbBox.Parent = rgbBoxFrame
+
+	local transInner, transCursor
+	if info.Transparency then
+		local transOuter = Instance.new("Frame")
+		transOuter.Position = UDim2.fromOffset(4, 251)
+		transOuter.Size = UDim2.new(1, -8, 0, 15)
+		transOuter.BorderColor3 = Color3.new(0, 0, 0)
+		transOuter.ZIndex = 43
+		transOuter.Parent = inner
+
+		transInner = Instance.new("Frame")
+		transInner.BackgroundColor3 = picker.Value
+		transInner.BorderColor3 = Theme.Border
+		transInner.Size = UDim2.fromScale(1, 1)
+		transInner.ZIndex = 44
+		transInner.Parent = transOuter
+
+		local transImg = Instance.new("ImageLabel")
+		transImg.BackgroundTransparency = 1
+		transImg.Size = UDim2.fromScale(1, 1)
+		transImg.Image = "http://www.roblox.com/asset/?id=12978095818"
+		transImg.ZIndex = 45
+		transImg.Parent = transInner
+
+		transCursor = Instance.new("Frame")
+		transCursor.BackgroundColor3 = Color3.new(1, 1, 1)
+		transCursor.AnchorPoint = Vector2.new(0.5, 0)
+		transCursor.BorderColor3 = Color3.new(0, 0, 0)
+		transCursor.Size = UDim2.new(0, 2, 1, 0)
+		transCursor.ZIndex = 46
+		transCursor.Parent = transInner
+	end
+
+	function picker:Display()
+		picker.Value = Color3.fromHSV(picker.Hue, picker.Sat, picker.Vib)
+		svMap.BackgroundColor3 = Color3.fromHSV(picker.Hue, 1, 1)
+		displayFrame.BackgroundColor3 = picker.Value
+		displayFrame.BackgroundTransparency = picker.Transparency
+		displayFrame.BorderColor3 = Color3.fromHSV(picker.Hue, picker.Sat, math.max(picker.Vib / 1.5, 0))
+		if transInner then
+			transInner.BackgroundColor3 = picker.Value
+			transCursor.Position = UDim2.new(1 - picker.Transparency, 0, 0, 0)
+		end
+		cursorOuter.Position = UDim2.new(picker.Sat, 0, 1 - picker.Vib, 0)
+		hueCursor.Position = UDim2.new(0, 0, picker.Hue, 0)
+		hexBox.Text = "#" .. picker.Value:ToHex()
+		rgbBox.Text = table.concat({
+			math.floor(picker.Value.R * 255),
+			math.floor(picker.Value.G * 255),
+			math.floor(picker.Value.B * 255),
+		}, ", ")
+		pcall(picker.Callback, picker.Value)
+	end
+
+	function picker:Show()
+		_visible = true
+		for frame, _ in pairs(Library.OpenedFrames) do
+			if frame.Name == "Color" then
+				frame.Visible = false
+				Library.OpenedFrames[frame] = nil
+			end
+		end
+		reposition()
+		outer.Visible = true
+		Library.OpenedFrames[outer] = true
+	end
+
+	function picker:Hide()
+		_visible = false
+		outer.Visible = false
+		Library.OpenedFrames[outer] = nil
+	end
+
+	hexBox.FocusLost:Connect(function(enter)
+		if enter then
+			local ok, col = pcall(Color3.fromHex, hexBox.Text)
+			if ok and typeof(col) == "Color3" then
+				picker:SetHSVFromRGB(col)
+			end
+		end
+		picker:Display()
+	end)
+
+	rgbBox.FocusLost:Connect(function(enter)
+		if enter then
+			local r, g, b = rgbBox.Text:match("(%d+),%s*(%d+),%s*(%d+)")
+			if r and g and b then
+				picker:SetHSVFromRGB(Color3.fromRGB(tonumber(r), tonumber(g), tonumber(b)))
+			end
+		end
+		picker:Display()
+	end)
+
+	svMap.InputBegan:Connect(function(input)
+		if isClick(input) then
+			while isDown(input) do
+				local minX, maxX = svMap.AbsolutePosition.X, svMap.AbsolutePosition.X + math.max(svMap.AbsoluteSize.X, 1)
+				local minY, maxY = svMap.AbsolutePosition.Y, svMap.AbsolutePosition.Y + math.max(svMap.AbsoluteSize.Y, 1)
+				local pos = Vector2.new(input.Position.X, input.Position.Y)
+				picker.Sat = math.clamp((pos.X - minX) / (maxX - minX), 0, 1)
+				picker.Vib = 1 - math.clamp((pos.Y - minY) / (maxY - minY), 0, 1)
+				picker:Display()
+				RunService.RenderStepped:Wait()
+			end
+		end
+	end)
+
+	hueInner.InputBegan:Connect(function(input)
+		if isClick(input) then
+			while isDown(input) do
+				local minY, maxY = hueInner.AbsolutePosition.Y, hueInner.AbsolutePosition.Y + math.max(hueInner.AbsoluteSize.Y, 1)
+				picker.Hue = math.clamp((input.Position.Y - minY) / (maxY - minY), 0, 1)
+				picker:Display()
+				RunService.RenderStepped:Wait()
+			end
+		end
+	end)
+
+	if transInner then
+		transInner.InputBegan:Connect(function(input)
+			if isClick(input) then
+				while isDown(input) do
+					local minX, maxX = transInner.AbsolutePosition.X, transInner.AbsolutePosition.X + math.max(transInner.AbsoluteSize.X, 1)
+					picker.Transparency = 1 - math.clamp((input.Position.X - minX) / (maxX - minX), 0, 1)
+					picker:Display()
+					RunService.RenderStepped:Wait()
+				end
+			end
+		end)
+	end
+
+	displayFrame.InputBegan:Connect(function(input)
+		if isClick(input) then
+			if outer.Visible then
+				picker:Hide()
+			else
+				picker:Show()
+			end
+		end
+	end)
+
+	picker:Display()
+	if idx then
+		Library.Options[idx] = picker
+	end
+	return picker
+end
 function GroupObj:AddCheckbox(subIdx, y, text, defaultVal, swatches, callback)
 	local parent = self.SubPages[subIdx or 1]
 	if not parent then return end
@@ -429,23 +788,28 @@ function GroupObj:AddCheckbox(subIdx, y, text, defaultVal, swatches, callback)
 
 	if swatches then
 		for i, sw in ipairs(swatches) do
-			local swBox = Instance.new("Frame")
-			swBox.Size = UDim2.fromOffset(34, 15)
-			swBox.Position = UDim2.new(1, -42 - (i - 1) * 44, 0, y + 1)
-			swBox.ClipsDescendants = true
-			styleFrame(swBox, sw.A, Theme.Border)
-			swBox.Parent = parent
+			local offset = 40 + (i - 1) * 42
+			if type(sw) == "table" and sw.ColorPicker then
+				attachColorPicker(parent, sw.Idx, sw.ColorPicker, offset)
+			else
+				local swBox = Instance.new("Frame")
+				swBox.Size = UDim2.fromOffset(32, 15)
+				swBox.Position = UDim2.new(1, -offset, 0.5, -7)
+				swBox.ClipsDescendants = true
+				styleFrame(swBox, sw.A, Theme.Border)
+				swBox.Parent = parent
 
-			if sw.Checker then
-				for r = 0, 2 do
-					for c = 0, 4 do
-						if (r + c) % 2 == 1 then
-							local cell = Instance.new("Frame")
-							cell.Size = UDim2.fromOffset(7, 5)
-							cell.Position = UDim2.fromOffset(c * 7, r * 5)
-							cell.BackgroundColor3 = sw.B
-							cell.BorderSizePixel = 0
-							cell.Parent = swBox
+				if sw.Checker then
+					for r = 0, 2 do
+						for c = 0, 4 do
+							if (r + c) % 2 == 1 then
+								local cell = Instance.new("Frame")
+								cell.Size = UDim2.fromOffset(7, 5)
+								cell.Position = UDim2.fromOffset(c * 7, r * 5)
+								cell.BackgroundColor3 = sw.B
+								cell.BorderSizePixel = 0
+								cell.Parent = swBox
+							end
 						end
 					end
 				end
@@ -537,20 +901,20 @@ function GroupObj:AddSlider(subIdx, y, label, minV, maxV, curV, callback)
 	end
 
 	bar.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		if isClick(input) then
 			holding = true
 			updateAt(input.Position.X)
 		end
 	end)
 
 	UserInputService.InputChanged:Connect(function(input)
-		if holding and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		if holding and (input.UserInputType == Enum.UserInputType.MouseMovement or isTouch(input)) then
 			updateAt(input.Position.X)
 		end
 	end)
 
 	UserInputService.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or isTouch(input) then
 			holding = false
 		end
 	end)
