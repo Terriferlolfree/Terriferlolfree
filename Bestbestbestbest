@@ -1,0 +1,3130 @@
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+
+local LocalPlayer = Players.LocalPlayer
+local playerGui = LocalPlayer:WaitForChild("PlayerGui")
+local Camera = Workspace.CurrentCamera
+
+local existingGui = playerGui:FindFirstChild("ReversalMobileUI")
+if existingGui then
+	existingGui:Destroy()
+end
+for _, oldName in ipairs({ "CamlockFloatingGui", "FlyFloatingGui", "SpeedFloatingGui", "NoclipFloatingGui" }) do
+	local old = playerGui:FindFirstChild(oldName)
+	if old then old:Destroy() end
+end
+
+local glow = {}
+glow.currentcolor = Color3.fromRGB(205, 45, 35)
+glow.registry = {}
+
+function glow.register(obj)
+	table.insert(glow.registry, obj)
+end
+
+function glow.setcolor(newcolor)
+	glow.currentcolor = newcolor
+	for i = 1, #glow.registry do
+		local g = glow.registry[i]
+		if g and g:IsA("ImageLabel") then
+			g.ImageColor3 = newcolor
+		end
+	end
+end
+
+function glow.create(target)
+	local glowlayer = Instance.new("ImageLabel")
+	glowlayer.Name = "glowlayer"
+	glowlayer.Parent = target
+	glowlayer.BackgroundTransparency = 1
+	glowlayer.BorderSizePixel = 0
+	glowlayer.Image = "rbxassetid://18245826428"
+	glowlayer.ImageColor3 = glow.currentcolor
+	glowlayer.ImageTransparency = 0.55
+	glowlayer.ScaleType = Enum.ScaleType.Slice
+	glowlayer.SliceCenter = Rect.new(Vector2.new(21, 21), Vector2.new(79, 79))
+	glowlayer.Size = UDim2.new(1, 34, 1, 34)
+	glowlayer.Position = UDim2.new(0, -17, 0, -17)
+	glowlayer.ZIndex = math.max(1, target.ZIndex - 1)
+	glow.register(glowlayer)
+	return glowlayer
+end
+
+local WHITE = Color3.fromRGB(255, 255, 255)
+local RED_WHITELIST = Color3.fromRGB(255, 85, 95)
+local SOFT_WHITE = Color3.fromRGB(220, 224, 235)
+local SOFT_GREEN = Color3.fromRGB(145, 245, 175)
+
+local Theme = {
+	OuterBg = Color3.fromRGB(14, 14, 14),
+	InnerBg = Color3.fromRGB(12, 12, 12),
+	GroupBg = Color3.fromRGB(15, 15, 15),
+	ControlBg = Color3.fromRGB(22, 22, 25),
+	SubTabOff = Color3.fromRGB(18, 18, 21),
+	SubTabOn = Color3.fromRGB(28, 28, 32),
+	PillTrack = Color3.fromRGB(30, 30, 35),
+	OptionBg = Color3.fromRGB(18, 18, 21),
+	OptionHover = Color3.fromRGB(32, 32, 36),
+	Border = Color3.fromRGB(52, 52, 56),
+	Accent = Color3.fromRGB(195, 42, 32),
+	AccentDark = Color3.fromRGB(115, 20, 15),
+	KnobColor = Color3.fromRGB(245, 245, 248),
+	TextActive = Color3.fromRGB(238, 238, 242),
+	TextInactive = Color3.fromRGB(175, 175, 182),
+}
+
+local State = {
+	Open = true,
+	CanDrag = true,
+	ActiveTab = "Combat",
+	CombatSubTab = "aimbot",
+}
+
+local function addStroke(inst, color, thickness)
+	local s = Instance.new("UIStroke")
+	s.Color = color or Theme.Border
+	s.Thickness = thickness or 1
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = inst
+	return s
+end
+
+local function addCorner(inst, radius)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, radius)
+	c.Parent = inst
+	return c
+end
+
+local function makeDraggable(guiObject, ignoreDragFlag)
+	local dragging = false
+	local dragInput = nil
+	local dragStart = nil
+	local startPos = nil
+
+	local function update(input)
+		if not State.CanDrag and not ignoreDragFlag then return end
+		local delta = input.Position - dragStart
+		if delta.Magnitude > 2 then
+			guiObject:SetAttribute("WasDragged", true)
+		end
+		guiObject.Position = UDim2.new(
+			startPos.X.Scale,
+			startPos.X.Offset + delta.X,
+			startPos.Y.Scale,
+			startPos.Y.Offset + delta.Y
+		)
+	end
+
+	guiObject.InputBegan:Connect(function(input)
+		if not State.CanDrag and not ignoreDragFlag then return end
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = guiObject.Position
+			guiObject:SetAttribute("WasDragged", false)
+
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+					task.delay(0.05, function()
+						if guiObject and guiObject.Parent then
+							guiObject:SetAttribute("WasDragged", false)
+						end
+					end)
+				end
+			end)
+		end
+	end)
+
+	guiObject.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			dragInput = input
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if input == dragInput and dragging then
+			update(input)
+		end
+	end)
+end
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "ReversalMobileUI"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.IgnoreGuiInset = true
+screenGui.Parent = playerGui
+
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Name = "MobileToggle"
+toggleBtn.Size = UDim2.new(0, 92, 0, 32)
+toggleBtn.Position = UDim2.new(0, 14, 0, 86)
+toggleBtn.BackgroundColor3 = Theme.OuterBg
+toggleBtn.BorderSizePixel = 0
+toggleBtn.TextColor3 = Theme.TextActive
+toggleBtn.Text = "reversal"
+toggleBtn.Font = Enum.Font.SourceSansBold
+toggleBtn.TextSize = 15
+toggleBtn.AutoButtonColor = false
+toggleBtn.ZIndex = 10
+toggleBtn.Parent = screenGui
+addStroke(toggleBtn, Theme.Accent, 1.2)
+makeDraggable(toggleBtn, true)
+
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainWindow"
+mainFrame.Size = UDim2.new(0, 520, 0, 620)
+mainFrame.Position = UDim2.new(0.5, 0, 0.52, 0)
+mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+mainFrame.BackgroundColor3 = Theme.OuterBg
+mainFrame.BorderSizePixel = 0
+mainFrame.ZIndex = 2
+mainFrame.Parent = screenGui
+addStroke(mainFrame, Theme.Accent, 1.2)
+makeDraggable(mainFrame, false)
+
+local uiScale = Instance.new("UIScale")
+uiScale.Parent = mainFrame
+
+local function updateScale()
+	local cam = Workspace.CurrentCamera
+	if not cam then return end
+	local vp = cam.ViewportSize
+	local scaleX = (vp.X * 0.9) / 520
+	local scaleY = (vp.Y * 0.88) / 620
+	uiScale.Scale = math.clamp(math.min(scaleX, scaleY), 0.45, 1.05)
+end
+updateScale()
+if Workspace.CurrentCamera then
+	Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
+end
+
+glow.create(mainFrame)
+
+local innerBorder = Instance.new("Frame")
+innerBorder.Size = UDim2.new(1, -6, 1, -6)
+innerBorder.Position = UDim2.new(0, 3, 0, 3)
+innerBorder.BackgroundTransparency = 1
+innerBorder.ZIndex = 3
+innerBorder.Parent = mainFrame
+addStroke(innerBorder, Theme.Border, 1)
+
+toggleBtn.MouseButton1Click:Connect(function()
+	if toggleBtn:GetAttribute("WasDragged") then return end
+	State.Open = not State.Open
+	mainFrame.Visible = State.Open
+end)
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, -18, 0, 22)
+titleLabel.Position = UDim2.new(0, 9, 0, 4)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "reversal"
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.TextColor3 = Theme.TextActive
+titleLabel.Font = Enum.Font.SourceSans
+titleLabel.TextSize = 15
+titleLabel.ZIndex = 4
+titleLabel.Parent = mainFrame
+local combatLeft, combatRight = createTwoColumnPage(tabPages["Combat"])
+
+local subTabBar = Instance.new("Frame")
+subTabBar.Name = "SubTabBar"
+subTabBar.Size = UDim2.new(1, 0, 0, 22)
+subTabBar.LayoutOrder = 0
+subTabBar.BackgroundTransparency = 1
+subTabBar.ZIndex = 5
+subTabBar.Parent = combatLeft
+
+local aimbotMainView = Instance.new("Frame")
+aimbotMainView.Name = "AimbotMainView"
+aimbotMainView.Size = UDim2.new(1, 0, 0, 0)
+aimbotMainView.AutomaticSize = Enum.AutomaticSize.Y
+aimbotMainView.LayoutOrder = 1
+aimbotMainView.BackgroundTransparency = 1
+aimbotMainView.Visible = (State.CombatSubTab == "aimbot")
+aimbotMainView.ZIndex = 4
+aimbotMainView.Parent = combatLeft
+
+local mainViewLayout = Instance.new("UIListLayout")
+mainViewLayout.SortOrder = Enum.SortOrder.LayoutOrder
+mainViewLayout.Padding = UDim.new(0, 7)
+mainViewLayout.Parent = aimbotMainView
+
+local aimbotSettingsView = Instance.new("Frame")
+aimbotSettingsView.Name = "AimbotSettingsView"
+aimbotSettingsView.Size = UDim2.new(1, 0, 0, 0)
+aimbotSettingsView.AutomaticSize = Enum.AutomaticSize.Y
+aimbotSettingsView.LayoutOrder = 2
+aimbotSettingsView.BackgroundTransparency = 1
+aimbotSettingsView.Visible = (State.CombatSubTab == "settings")
+aimbotSettingsView.ZIndex = 4
+aimbotSettingsView.Parent = combatLeft
+
+local settingsViewLayout = Instance.new("UIListLayout")
+settingsViewLayout.SortOrder = Enum.SortOrder.LayoutOrder
+settingsViewLayout.Padding = UDim.new(0, 7)
+settingsViewLayout.Parent = aimbotSettingsView
+
+local subNames = { "aimbot", "settings" }
+local subButtons = {}
+local subViews = { aimbot = aimbotMainView, settings = aimbotSettingsView }
+
+local function selectSubTab(subName)
+	State.CombatSubTab = subName
+	for sName, sBtn in pairs(subButtons) do
+		local isSelected = (sName == subName)
+		sBtn.BackgroundColor3 = isSelected and Theme.SubTabOn or Theme.SubTabOff
+		sBtn.TextColor3 = isSelected and Theme.Accent or Theme.TextInactive
+		subViews[sName].Visible = isSelected
+	end
+end
+
+for idx, sName in ipairs(subNames) do
+	local isSelected = (sName == State.CombatSubTab)
+	local sBtn = Instance.new("TextButton")
+	sBtn.Size = UDim2.new(0.5, -3, 1, 0)
+	sBtn.Position = UDim2.new((idx - 1) * 0.5, (idx - 1) * 6, 0, 0)
+	sBtn.BackgroundColor3 = isSelected and Theme.SubTabOn or Theme.SubTabOff
+	sBtn.BorderSizePixel = 0
+	sBtn.Text = sName
+	sBtn.TextColor3 = isSelected and Theme.Accent or Theme.TextInactive
+	sBtn.Font = Enum.Font.SourceSans
+	sBtn.TextSize = 13
+	sBtn.AutoButtonColor = false
+	sBtn.ZIndex = 6
+	sBtn.Parent = subTabBar
+	addStroke(sBtn, Theme.Border, 1)
+	sBtn.MouseButton1Click:Connect(function() selectSubTab(sName) end)
+	subButtons[sName] = sBtn
+end
+
+local CamlockBox = createGroupBox(aimbotMainView, "Camlock", 1)
+createCheckbox(CamlockBox, "Floating 'A' Button", false, 1, function(v)
+	CamlockFloatingBtn.Visible = v
+	if not v then setCamlockState(false) end
+end)
+createDropdown(CamlockBox, "Hit Part", HIT_PARTS, HIT_PARTS[1], 2, function(v)
+	CamlockPartName = v
+end)
+createSlider(CamlockBox, "Smoothness", 0, 1, 0.15, 2, "", 3, function(v)
+	CamlockSmoothness = math.clamp(tonumber(v) or 0.15, 0, 1)
+end)
+createSlider(CamlockBox, "Prediction", 0, 0.20, 0.12, 3, "", 4, function(v)
+	CamlockPrediction = math.clamp(tonumber(v) or 0, 0, 0.20)
+	SmoothedAimPos = nil
+end)
+
+local CamlockStrafeBox = createGroupBox(aimbotSettingsView, "Camlock Strafe", 1)
+createCheckbox(CamlockStrafeBox, "Enable Strafe", false, 1, function(v)
+	CamlockStrafeEnabled = v
+	if not v then restoreStrafeCharacterState() end
+end)
+createDropdown(CamlockStrafeBox, "Strafe Mode", STRAFE_MODES, STRAFE_MODES[1], 2, function(v)
+	CamlockStrafeMode = v
+	RandomStrafeTimer = 0
+	RandomDashProgress = 1
+end)
+createSlider(CamlockStrafeBox, "Strafe Radius", 1, 80, 10, 1, "", 3, function(v)
+	CamlockStrafeRadius = v
+end)
+createSlider(CamlockStrafeBox, "Strafe Speed", 0.2, 40, 6, 1, "", 4, function(v)
+	CamlockStrafeSpeed = v
+end)
+createSlider(CamlockStrafeBox, "Height Offset", -25, 25, 0, 1, "", 5, function(v)
+	CamlockStrafeHeightOffset = v
+end)
+
+local HitboxBox = createGroupBox(combatRight, "Hitbox Expander", 1)
+createCheckbox(HitboxBox, "Hitbox Expander", false, 1, function(v)
+	HitboxEnabled = v
+	if not v then restoreAllHitboxes() end
+end)
+createColorRow(HitboxBox, "Hitbox & Outline Color", SOFT_GREEN, 2, function(c)
+	HitboxColor = c
+	HitboxOutlineColor = c
+end)
+createSlider(HitboxBox, "Size", 0, 500, 10, 0, "", 3, function(v)
+	HitboxSize = v
+end)
+createSlider(HitboxBox, "Transparency", 0, 1, 0.65, 2, "", 4, function(v)
+	HitboxTransparency = v
+end)
+
+local TriggerBotBox = createGroupBox(combatRight, "Trigger Bot", 2)
+createCheckbox(TriggerBotBox, "Trigger Bot (Mobile)", false, 1, function(v)
+	setTriggerBotState(v)
+end)
+createSlider(TriggerBotBox, "Trigger Delay", 0, 1, 0.1, 2, "s", 2, function(v)
+	TriggerDelay = v
+end)
+createSlider(TriggerBotBox, "Trigger Distance", 5, 500, 100, 0, " studs", 3, function(v)
+	TriggerMaxDistance = v
+end)
+
+local WhitelistBox = createGroupBox(combatRight, "Player List", 3)
+
+local PlayerListFrame = Instance.new("Frame")
+PlayerListFrame.Name = "PlayerListContainer"
+PlayerListFrame.Size = UDim2.new(1, 0, 0, 140)
+PlayerListFrame.LayoutOrder = 1
+PlayerListFrame.BackgroundColor3 = Theme.ControlBg
+PlayerListFrame.BorderSizePixel = 0
+PlayerListFrame.ZIndex = 5
+PlayerListFrame.Parent = WhitelistBox
+addStroke(PlayerListFrame, Theme.Border, 1)
+
+local PlayerScroll = Instance.new("ScrollingFrame")
+PlayerScroll.Name = "PlayerScroll"
+PlayerScroll.Size = UDim2.new(1, -6, 1, -6)
+PlayerScroll.Position = UDim2.new(0, 3, 0, 3)
+PlayerScroll.BackgroundTransparency = 1
+PlayerScroll.BorderSizePixel = 0
+PlayerScroll.ScrollBarThickness = 3
+PlayerScroll.ScrollBarImageColor3 = Theme.Accent
+PlayerScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+PlayerScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+PlayerScroll.ZIndex = 6
+PlayerScroll.Parent = PlayerListFrame
+
+local PlayerListLayout = Instance.new("UIListLayout")
+PlayerListLayout.Padding = UDim.new(0, 3)
+PlayerListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+PlayerListLayout.Parent = PlayerScroll
+
+local function syncPlayerListRowColors()
+	for plr, btn in pairs(PlayerListRows) do
+		if btn and btn.Parent then
+			local wl = isPlayerWhitelisted(plr)
+			local isSel = (SelectedPlayer == plr)
+			btn.TextColor3 = wl and RED_WHITELIST or (isSel and Theme.TextActive or Theme.TextInactive)
+			btn.BackgroundColor3 = wl and Theme.AccentDark or (isSel and Theme.OptionHover or Theme.SubTabOff)
+			local stroke = btn:FindFirstChildOfClass("UIStroke")
+			if stroke then
+				stroke.Color = wl and RED_WHITELIST or (isSel and Theme.Accent or Theme.Border)
+			end
+		end
+	end
+end
+
+local function togglePlayerWhitelist(plr)
+	if not isPresentPlayer(plr) then return end
+	SelectedPlayer = plr
+	local uid = tonumber(plr.UserId)
+	if uid then
+		if SavedWhitelistUserIds[uid] then
+			SavedWhitelistUserIds[uid] = nil
+			ActiveWhitelistUserIds[uid] = nil
+		else
+			SavedWhitelistUserIds[uid] = true
+			ActiveWhitelistUserIds[uid] = true
+		end
+	end
+	syncPlayerListRowColors()
+	enforceWhitelistOnSystems()
+end
+
+rebuildPlayerListUI = function()
+	for _, child in ipairs(PlayerScroll:GetChildren()) do
+		if child:IsA("TextButton") or child:IsA("TextLabel") then
+			child:Destroy()
+		end
+	end
+	table.clear(PlayerListRows)
+
+	local list = {}
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer then
+			local uid = tonumber(plr.UserId)
+			if uid and SavedWhitelistUserIds[uid] then
+				ActiveWhitelistUserIds[uid] = true
+			end
+			table.insert(list, plr)
+		end
+	end
+	table.sort(list, function(a, b)
+		return string.lower(a.Name) < string.lower(b.Name)
+	end)
+
+	if SelectedPlayer and not isPresentPlayer(SelectedPlayer) then
+		SelectedPlayer = nil
+	end
+
+	if #list == 0 then
+		local emptyLbl = Instance.new("TextLabel")
+		emptyLbl.Name = "EmptyPlayersLabel"
+		emptyLbl.Size = UDim2.new(1, -4, 0, 24)
+		emptyLbl.BackgroundTransparency = 1
+		emptyLbl.Text = "No other players in server"
+		emptyLbl.Font = Enum.Font.SourceSans
+		emptyLbl.TextSize = 13
+		emptyLbl.TextColor3 = Theme.TextInactive
+		emptyLbl.ZIndex = 7
+		emptyLbl.Parent = PlayerScroll
+	else
+		for idx, plr in ipairs(list) do
+			local wl = isPlayerWhitelisted(plr)
+			local isSel = (SelectedPlayer == plr)
+
+			local row = Instance.new("TextButton")
+			row.Name = "PlayerRow_" .. tostring(plr.UserId)
+			row.LayoutOrder = idx
+			row.Size = UDim2.new(1, -4, 0, 23)
+			row.BackgroundColor3 = wl and Theme.AccentDark or (isSel and Theme.OptionHover or Theme.SubTabOff)
+			row.BorderSizePixel = 0
+			row.Text = "  " .. formatDisplayAndUser(plr) .. (wl and "  [WL]" or "")
+			row.TextXAlignment = Enum.TextXAlignment.Left
+			row.Font = wl and Enum.Font.SourceSansBold or Enum.Font.SourceSans
+			row.TextSize = 13
+			row.TextColor3 = wl and RED_WHITELIST or (isSel and Theme.TextActive or Theme.TextInactive)
+			row.AutoButtonColor = false
+			row.ZIndex = 7
+			row.Parent = PlayerScroll
+			addStroke(row, wl and RED_WHITELIST or (isSel and Theme.Accent or Theme.Border), 1)
+
+			PlayerListRows[plr] = row
+			row.MouseButton1Click:Connect(function()
+				togglePlayerWhitelist(plr)
+				rebuildPlayerListUI()
+			end)
+		end
+	end
+
+	enforceWhitelistOnSystems()
+end
+
+createActionButton(WhitelistBox, "Toggle Whitelist Selected", 2, function()
+	if isPresentPlayer(SelectedPlayer) then
+		togglePlayerWhitelist(SelectedPlayer)
+		rebuildPlayerListUI()
+	end
+end)
+
+createActionButton(WhitelistBox, "Clear Whitelist", 3, function()
+	table.clear(ActiveWhitelistUserIds)
+	table.clear(SavedWhitelistUserIds)
+	syncPlayerListRowColors()
+	rebuildPlayerListUI()
+end)
+
+local moveLeft, moveRight = createTwoColumnPage(tabPages["Movement"])
+
+local FlyBox = createGroupBox(moveLeft, "Fly", 1)
+createCheckbox(FlyBox, "Show Floating 'F' Button", false, 1, function(v)
+	FlyFloatingBtn.Visible = v
+	if not v then setFlyState(false) end
+end)
+createDropdown(FlyBox, "Fly Method", { "CFrame", "Velocity" }, "CFrame", 2, function(v)
+	FlyMethod = v
+end)
+createSlider(FlyBox, "Fly Speed", 0, 1000, 60, 0, "", 3, function(v)
+	FlySpeedVal = v
+end)
+
+local MoveExtrasBox = createGroupBox(moveLeft, "Noclip & Anti", 2)
+createCheckbox(MoveExtrasBox, "Show Floating 'N' Button (Noclip)", false, 1, function(v)
+	NoclipFloatingBtn.Visible = v
+	if not v then setNoclipState(false, true) end
+end)
+noclipDirectToggleRef = createCheckbox(MoveExtrasBox, "Noclip", false, 2, function(v)
+	setNoclipState(v, false)
+end)
+createCheckbox(MoveExtrasBox, "Anti Stomp", false, 3, function(v)
+	AntiStompEnabled = v
+end)
+createCheckbox(MoveExtrasBox, "FallenPartsDestroyHeight = 0/0", false, 4, function(v)
+	applyAntiVoidState(v)
+end)
+
+local SpeedBox = createGroupBox(moveRight, "Speed", 1)
+createCheckbox(SpeedBox, "Show Floating 'S' Button", false, 1, function(v)
+	SpeedFloatingBtn.Visible = v
+	if not v then setSpeedState(false) end
+end)
+createDropdown(SpeedBox, "Speed Method", { "CFrame", "WalkSpeed Multiplier" }, "CFrame", 2, function(v)
+	SpeedMethod = v
+	if v ~= "WalkSpeed Multiplier" then resetWalkSpeedMultiplier() end
+end)
+createSlider(SpeedBox, "Speed", 0, 1000, 16, 0, "", 3, function(v)
+	SpeedVal = v
+end)
+
+local visLeft = createTwoColumnPage(tabPages["Visuals"])
+local EspBox = createGroupBox(visLeft, "Name ESP", 1)
+createCheckbox(EspBox, "Enable Name ESP", false, 1, function(v)
+	EspEnabled = v
+	updateBillboardEsp()
+end)
+createCheckbox(EspBox, "Use Team Colors", false, 2, function(v)
+	EspUseTeamColor = v
+end)
+createCheckbox(EspBox, "Locked Target Color", true, 3, function(v)
+	EspHighlightTarget = v
+	updateBillboardEsp()
+end)
+createColorRow(EspBox, "Locked Target Color Swatch", SOFT_GREEN, 4, function(c)
+	EspTargetColor = c
+	updateBillboardEsp()
+end)
+createDropdown(EspBox, "Name Format", { "Display (@User)", "Display Only", "Username Only" }, "Display (@User)", 5, function(v)
+	EspNameDisplayMode = v
+end)
+createColorRow(EspBox, "Name Color", WHITE, 6, function(c)
+	EspTextColor = c
+end)
+
+local setLeft = createTwoColumnPage(tabPages["Settings"])
+local SetBox = createGroupBox(setLeft, "Window", 1)
+createColorRow(SetBox, "UI Accent Color", Theme.Accent, 1, function(c)
+	Theme.Accent = c
+	glow.setcolor(c)
+	for _, obj in ipairs(screenGui:GetDescendants()) do
+		if obj:IsA("UIStroke") and (obj.Parent == mainFrame or obj.Parent == toggleBtn or obj.Parent == CamlockFloatingBtn or obj.Parent == FlyFloatingBtn or obj.Parent == SpeedFloatingBtn or obj.Parent == NoclipFloatingBtn) then
+			obj.Color = c
+		end
+	end
+end)
+createCheckbox(SetBox, "Lock Window Drag", false, 2, function(locked)
+	State.CanDrag = not locked
+end)
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+
+local LocalPlayer = Players.LocalPlayer
+local playerGui = LocalPlayer:WaitForChild("PlayerGui")
+local Camera = Workspace.CurrentCamera
+
+local existingGui = playerGui:FindFirstChild("ReversalMobileUI")
+if existingGui then
+	existingGui:Destroy()
+end
+for _, oldName in ipairs({ "CamlockFloatingGui", "FlyFloatingGui", "SpeedFloatingGui", "NoclipFloatingGui" }) do
+	local old = playerGui:FindFirstChild(oldName)
+	if old then old:Destroy() end
+end
+
+local glow = {}
+glow.currentcolor = Color3.fromRGB(205, 45, 35)
+glow.registry = {}
+
+function glow.register(obj)
+	table.insert(glow.registry, obj)
+end
+
+function glow.setcolor(newcolor)
+	glow.currentcolor = newcolor
+	for i = 1, #glow.registry do
+		local g = glow.registry[i]
+		if g and g:IsA("ImageLabel") then
+			g.ImageColor3 = newcolor
+		end
+	end
+end
+
+function glow.create(target)
+	local glowlayer = Instance.new("ImageLabel")
+	glowlayer.Name = "glowlayer"
+	glowlayer.Parent = target
+	glowlayer.BackgroundTransparency = 1
+	glowlayer.BorderSizePixel = 0
+	glowlayer.Image = "rbxassetid://18245826428"
+	glowlayer.ImageColor3 = glow.currentcolor
+	glowlayer.ImageTransparency = 0.55
+	glowlayer.ScaleType = Enum.ScaleType.Slice
+	glowlayer.SliceCenter = Rect.new(Vector2.new(21, 21), Vector2.new(79, 79))
+	glowlayer.Size = UDim2.new(1, 34, 1, 34)
+	glowlayer.Position = UDim2.new(0, -17, 0, -17)
+	glowlayer.ZIndex = math.max(1, target.ZIndex - 1)
+	glow.register(glowlayer)
+	return glowlayer
+end
+
+local WHITE = Color3.fromRGB(255, 255, 255)
+local RED_WHITELIST = Color3.fromRGB(255, 85, 95)
+local SOFT_WHITE = Color3.fromRGB(220, 224, 235)
+local SOFT_GREEN = Color3.fromRGB(145, 245, 175)
+
+local Theme = {
+	OuterBg = Color3.fromRGB(14, 14, 14),
+	InnerBg = Color3.fromRGB(12, 12, 12),
+	GroupBg = Color3.fromRGB(15, 15, 15),
+	ControlBg = Color3.fromRGB(22, 22, 25),
+	SubTabOff = Color3.fromRGB(18, 18, 21),
+	SubTabOn = Color3.fromRGB(28, 28, 32),
+	PillTrack = Color3.fromRGB(30, 30, 35),
+	OptionBg = Color3.fromRGB(18, 18, 21),
+	OptionHover = Color3.fromRGB(32, 32, 36),
+	Border = Color3.fromRGB(52, 52, 56),
+	Accent = Color3.fromRGB(195, 42, 32),
+	AccentDark = Color3.fromRGB(115, 20, 15),
+	KnobColor = Color3.fromRGB(245, 245, 248),
+	TextActive = Color3.fromRGB(238, 238, 242),
+	TextInactive = Color3.fromRGB(175, 175, 182),
+}
+
+local State = {
+	Open = true,
+	CanDrag = true,
+	ActiveTab = "Combat",
+}
+
+local AccentCallbacks = {}
+local function onAccentChanged(fn)
+	table.insert(AccentCallbacks, fn)
+end
+
+local function applyThemeAccent(newColor)
+	Theme.Accent = newColor
+	Theme.AccentDark = Color3.new(newColor.R * 0.58, newColor.G * 0.45, newColor.B * 0.45)
+	glow.setcolor(newColor)
+	for _, fn in ipairs(AccentCallbacks) do
+		pcall(fn, newColor)
+	end
+end
+
+local function addStroke(inst, color, thickness, trackAccent)
+	local s = Instance.new("UIStroke")
+	s.Color = color or Theme.Border
+	s.Thickness = thickness or 1
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = inst
+	if trackAccent then
+		onAccentChanged(function(c)
+			if s and s.Parent then
+				s.Color = c
+			end
+		end)
+	end
+	return s
+end
+
+local function addCorner(inst, radius)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, radius)
+	c.Parent = inst
+	return c
+end
+
+local function makeDraggable(guiObject, ignoreDragFlag)
+	local dragging = false
+	local dragInput = nil
+	local dragStart = nil
+	local startPos = nil
+
+	local function update(input)
+		if not State.CanDrag and not ignoreDragFlag then return end
+		local delta = input.Position - dragStart
+		if delta.Magnitude > 2 then
+			guiObject:SetAttribute("WasDragged", true)
+		end
+		guiObject.Position = UDim2.new(
+			startPos.X.Scale,
+			startPos.X.Offset + delta.X,
+			startPos.Y.Scale,
+			startPos.Y.Offset + delta.Y
+		)
+	end
+
+	guiObject.InputBegan:Connect(function(input)
+		if not State.CanDrag and not ignoreDragFlag then return end
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = guiObject.Position
+			guiObject:SetAttribute("WasDragged", false)
+
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+					task.delay(0.05, function()
+						if guiObject and guiObject.Parent then
+							guiObject:SetAttribute("WasDragged", false)
+						end
+					end)
+				end
+			end)
+		end
+	end)
+
+	guiObject.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			dragInput = input
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if input == dragInput and dragging then
+			update(input)
+		end
+	end)
+end
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "ReversalMobileUI"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.IgnoreGuiInset = true
+screenGui.Parent = playerGui
+
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Name = "MobileToggle"
+toggleBtn.Size = UDim2.new(0, 92, 0, 32)
+toggleBtn.Position = UDim2.new(0, 14, 0, 86)
+toggleBtn.BackgroundColor3 = Theme.OuterBg
+toggleBtn.BorderSizePixel = 0
+toggleBtn.TextColor3 = Theme.TextActive
+toggleBtn.Text = "reversal"
+toggleBtn.Font = Enum.Font.SourceSansBold
+toggleBtn.TextSize = 15
+toggleBtn.AutoButtonColor = false
+toggleBtn.ZIndex = 10
+toggleBtn.Parent = screenGui
+addStroke(toggleBtn, Theme.Accent, 1.2, true)
+makeDraggable(toggleBtn, true)
+
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainWindow"
+mainFrame.Size = UDim2.new(0, 520, 0, 620)
+mainFrame.Position = UDim2.new(0.5, 0, 0.52, 0)
+mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+mainFrame.BackgroundColor3 = Theme.OuterBg
+mainFrame.BorderSizePixel = 0
+mainFrame.ZIndex = 2
+mainFrame.Parent = screenGui
+addStroke(mainFrame, Theme.Accent, 1.2, true)
+makeDraggable(mainFrame, false)
+
+local uiScale = Instance.new("UIScale")
+uiScale.Parent = mainFrame
+
+local function updateScale()
+	local cam = Workspace.CurrentCamera
+	if not cam then return end
+	local vp = cam.ViewportSize
+	local scaleX = (vp.X * 0.9) / 520
+	local scaleY = (vp.Y * 0.88) / 620
+	uiScale.Scale = math.clamp(math.min(scaleX, scaleY), 0.45, 1.05)
+end
+updateScale()
+if Workspace.CurrentCamera then
+	Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
+end
+
+glow.create(mainFrame)
+
+local innerBorder = Instance.new("Frame")
+innerBorder.Size = UDim2.new(1, -6, 1, -6)
+innerBorder.Position = UDim2.new(0, 3, 0, 3)
+innerBorder.BackgroundTransparency = 1
+innerBorder.ZIndex = 3
+innerBorder.Parent = mainFrame
+addStroke(innerBorder, Theme.Border, 1, false)
+
+toggleBtn.MouseButton1Click:Connect(function()
+	if toggleBtn:GetAttribute("WasDragged") then return end
+	State.Open = not State.Open
+	mainFrame.Visible = State.Open
+end)
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, -18, 0, 22)
+titleLabel.Position = UDim2.new(0, 9, 0, 4)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "reversal"
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.TextColor3 = Theme.TextActive
+titleLabel.Font = Enum.Font.SourceSans
+titleLabel.TextSize = 15
+titleLabel.ZIndex = 4
+titleLabel.Parent = mainFrame
+local tabNames = { "Combat", "Movement", "Visuals", "Settings" }
+local tabButtons = {}
+local tabPages = {}
+
+local tabContainer = Instance.new("Frame")
+tabContainer.Size = UDim2.new(1, -18, 0, 24)
+tabContainer.Position = UDim2.new(0, 9, 0, 27)
+tabContainer.BackgroundTransparency = 1
+tabContainer.ZIndex = 4
+tabContainer.Parent = mainFrame
+
+local contentFrame = Instance.new("Frame")
+contentFrame.Size = UDim2.new(1, -18, 1, -61)
+contentFrame.Position = UDim2.new(0, 9, 0, 50)
+contentFrame.BackgroundColor3 = Theme.InnerBg
+contentFrame.BorderSizePixel = 0
+contentFrame.ZIndex = 3
+contentFrame.Parent = mainFrame
+addStroke(contentFrame, Theme.Border, 1, false)
+
+local gap = 5
+local tabCount = #tabNames
+
+local function applyTabVisuals(selectedName)
+	for tName, tObj in pairs(tabButtons) do
+		local isAct = (tName == selectedName)
+		tObj.slot.ZIndex = isAct and 5 or 4
+		tObj.btn.Size = isAct and UDim2.new(1, 0, 1, 0) or UDim2.new(1, 0, 1, -2)
+		tObj.btn.Position = isAct and UDim2.new(0, 0, 0, 0) or UDim2.new(0, 0, 0, 2)
+		tObj.btn.BackgroundColor3 = isAct and Theme.InnerBg or Theme.OuterBg
+		tObj.btn.TextColor3 = isAct and Theme.Accent or Theme.TextInactive
+		tObj.btn.ZIndex = isAct and 5 or 4
+		tObj.seam.Visible = isAct
+		tabPages[tName].Visible = isAct
+	end
+end
+
+onAccentChanged(function()
+	applyTabVisuals(State.ActiveTab)
+end)
+
+for i, name in ipairs(tabNames) do
+	local active = (name == State.ActiveTab)
+
+	local slot = Instance.new("Frame")
+	slot.Name = name .. "Slot"
+	slot.Size = UDim2.new(1 / tabCount, -gap * ((tabCount - 1) / tabCount), 1, 0)
+	slot.Position = UDim2.new((i - 1) / tabCount, (i - 1) * (gap / tabCount), 0, 0)
+	slot.BackgroundTransparency = 1
+	slot.ZIndex = active and 5 or 4
+	slot.Parent = tabContainer
+
+	local btn = Instance.new("TextButton")
+	btn.Size = active and UDim2.new(1, 0, 1, 0) or UDim2.new(1, 0, 1, -2)
+	btn.Position = active and UDim2.new(0, 0, 0, 0) or UDim2.new(0, 0, 0, 2)
+	btn.BackgroundColor3 = active and Theme.InnerBg or Theme.OuterBg
+	btn.BorderSizePixel = 0
+	btn.Text = name
+	btn.TextColor3 = active and Theme.Accent or Theme.TextInactive
+	btn.Font = Enum.Font.SourceSansBold
+	btn.TextSize = 14
+	btn.AutoButtonColor = false
+	btn.ZIndex = active and 5 or 4
+	btn.Parent = slot
+	addStroke(btn, Theme.Border, 1, false)
+
+	local seamCover = Instance.new("Frame")
+	seamCover.Name = "SeamCover"
+	seamCover.Size = UDim2.new(1, -2, 0, 2)
+	seamCover.Position = UDim2.new(0, 1, 1, -1)
+	seamCover.BackgroundColor3 = Theme.InnerBg
+	seamCover.BorderSizePixel = 0
+	seamCover.Visible = active
+	seamCover.ZIndex = 7
+	seamCover.Parent = btn
+
+	local page = Instance.new("ScrollingFrame")
+	page.Name = name .. "Page"
+	page.Size = UDim2.new(1, 0, 1, 0)
+	page.BackgroundTransparency = 1
+	page.BorderSizePixel = 0
+	page.ScrollBarThickness = 3
+	page.ScrollBarImageColor3 = Theme.Accent
+	page.CanvasSize = UDim2.new(0, 0, 0, 0)
+	page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	page.Visible = active
+	page.ZIndex = 4
+	page.Parent = contentFrame
+
+	onAccentChanged(function(c)
+		if page and page.Parent then
+			page.ScrollBarImageColor3 = c
+		end
+	end)
+
+	tabButtons[name] = { slot = slot, btn = btn, seam = seamCover }
+	tabPages[name] = page
+
+	btn.MouseButton1Click:Connect(function()
+		State.ActiveTab = name
+		applyTabVisuals(name)
+	end)
+end
+
+local function createSubTabSide(parentCol, leftLabel, rightLabel, defaultSide)
+	local activeSide = defaultSide or "left"
+
+	local bar = Instance.new("Frame")
+	bar.Size = UDim2.new(1, 0, 0, 22)
+	bar.LayoutOrder = 0
+	bar.BackgroundTransparency = 1
+	bar.ZIndex = 5
+	bar.Parent = parentCol
+
+	local viewA = Instance.new("Frame")
+	viewA.Size = UDim2.new(1, 0, 0, 0)
+	viewA.AutomaticSize = Enum.AutomaticSize.Y
+	viewA.LayoutOrder = 1
+	viewA.BackgroundTransparency = 1
+	viewA.ZIndex = 4
+	viewA.Parent = parentCol
+
+	local layoutA = Instance.new("UIListLayout")
+	layoutA.SortOrder = Enum.SortOrder.LayoutOrder
+	layoutA.Padding = UDim.new(0, 7)
+	layoutA.Parent = viewA
+
+	local viewB = Instance.new("Frame")
+	viewB.Size = UDim2.new(1, 0, 0, 0)
+	viewB.AutomaticSize = Enum.AutomaticSize.Y
+	viewB.LayoutOrder = 2
+	viewB.BackgroundTransparency = 1
+	viewB.ZIndex = 4
+	viewB.Parent = parentCol
+
+	local layoutB = Instance.new("UIListLayout")
+	layoutB.SortOrder = Enum.SortOrder.LayoutOrder
+	layoutB.Padding = UDim.new(0, 7)
+	layoutB.Parent = viewB
+
+	local btnA = Instance.new("TextButton")
+	btnA.Size = UDim2.new(0.5, -3, 1, 0)
+	btnA.Position = UDim2.new(0, 0, 0, 0)
+	btnA.BorderSizePixel = 0
+	btnA.Text = leftLabel
+	btnA.Font = Enum.Font.SourceSans
+	btnA.TextSize = 13
+	btnA.AutoButtonColor = false
+	btnA.ZIndex = 6
+	btnA.Parent = bar
+	addStroke(btnA, Theme.Border, 1, false)
+
+	local btnB = Instance.new("TextButton")
+	btnB.Size = UDim2.new(0.5, -3, 1, 0)
+	btnB.Position = UDim2.new(0.5, 3, 0, 0)
+	btnB.BorderSizePixel = 0
+	btnB.Text = rightLabel
+	btnB.Font = Enum.Font.SourceSans
+	btnB.TextSize = 13
+	btnB.AutoButtonColor = false
+	btnB.ZIndex = 6
+	btnB.Parent = bar
+	addStroke(btnB, Theme.Border, 1, false)
+
+	local function refreshSide()
+		local isA = (activeSide == "left")
+		btnA.BackgroundColor3 = isA and Theme.SubTabOn or Theme.SubTabOff
+		btnA.TextColor3 = isA and Theme.Accent or Theme.TextInactive
+		btnB.BackgroundColor3 = (not isA) and Theme.SubTabOn or Theme.SubTabOff
+		btnB.TextColor3 = (not isA) and Theme.Accent or Theme.TextInactive
+		viewA.Visible = isA
+		viewB.Visible = not isA
+	end
+
+	btnA.MouseButton1Click:Connect(function()
+		activeSide = "left"
+		refreshSide()
+	end)
+
+	btnB.MouseButton1Click:Connect(function()
+		activeSide = "right"
+		refreshSide()
+	end)
+
+	onAccentChanged(refreshSide)
+	refreshSide()
+
+	return viewA, viewB
+end
+
+local function createTwoColumnSubTabs(page, spec)
+	local leftCol = Instance.new("Frame")
+	leftCol.Name = "LeftColumn"
+	leftCol.Size = UDim2.new(0.49, -6, 0, 0)
+	leftCol.AutomaticSize = Enum.AutomaticSize.Y
+	leftCol.Position = UDim2.new(0, 7, 0, 6)
+	leftCol.BackgroundTransparency = 1
+	leftCol.ZIndex = 4
+	leftCol.Parent = page
+
+	local leftLayout = Instance.new("UIListLayout")
+	leftLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	leftLayout.Padding = UDim.new(0, 7)
+	leftLayout.Parent = leftCol
+
+	local rightCol = Instance.new("Frame")
+	rightCol.Name = "RightColumn"
+	rightCol.Size = UDim2.new(0.49, -6, 0, 0)
+	rightCol.AutomaticSize = Enum.AutomaticSize.Y
+	rightCol.Position = UDim2.new(0.505, 0, 0, 6)
+	rightCol.BackgroundTransparency = 1
+	rightCol.ZIndex = 4
+	rightCol.Parent = page
+
+	local rightLayout = Instance.new("UIListLayout")
+	rightLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	rightLayout.Padding = UDim.new(0, 7)
+	rightLayout.Parent = rightCol
+
+	local l1, l2 = createSubTabSide(leftCol, spec.left[1], spec.left[2], "left")
+	local r1, r2 = createSubTabSide(rightCol, spec.right[1], spec.right[2], "left")
+	return l1, l2, r1, r2
+end
+
+local function createGroupBox(parent, titleText, order)
+	local box = Instance.new("Frame")
+	box.Size = UDim2.new(1, 0, 0, 0)
+	box.AutomaticSize = Enum.AutomaticSize.Y
+	box.LayoutOrder = order
+	box.BackgroundColor3 = Theme.GroupBg
+	box.BorderSizePixel = 0
+	box.ZIndex = 4
+	box.Parent = parent
+	addStroke(box, Theme.Border, 1, false)
+
+	local topLine = Instance.new("Frame")
+	topLine.Size = UDim2.new(1, 0, 0, 1)
+	topLine.Position = UDim2.new(0, 0, 0, 0)
+	topLine.BackgroundColor3 = Theme.Accent
+	topLine.BorderSizePixel = 0
+	topLine.ZIndex = 6
+	topLine.Parent = box
+
+	onAccentChanged(function(c)
+		if topLine and topLine.Parent then
+			topLine.BackgroundColor3 = c
+		end
+	end)
+
+	local pad = Instance.new("UIPadding")
+	pad.PaddingTop = UDim.new(0, 5)
+	pad.PaddingBottom = UDim.new(0, 7)
+	pad.PaddingLeft = UDim.new(0, 8)
+	pad.PaddingRight = UDim.new(0, 8)
+	pad.Parent = box
+
+	local layout = Instance.new("UIListLayout")
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Padding = UDim.new(0, 5)
+	layout.Parent = box
+
+	local header = Instance.new("TextLabel")
+	header.Size = UDim2.new(1, 0, 0, 15)
+	header.LayoutOrder = 0
+	header.BackgroundTransparency = 1
+	header.Text = titleText
+	header.TextXAlignment = Enum.TextXAlignment.Left
+	header.TextColor3 = Theme.TextActive
+	header.Font = Enum.Font.SourceSans
+	header.TextSize = 14
+	header.ZIndex = 5
+	header.Parent = box
+	return box
+end
+
+local function createCheckbox(parent, labelText, initial, order, onChanged)
+	local row = Instance.new("TextButton")
+	row.Size = UDim2.new(1, 0, 0, 22)
+	row.LayoutOrder = order
+	row.BackgroundTransparency = 1
+	row.Text = ""
+	row.AutoButtonColor = false
+	row.ZIndex = 5
+	row.Parent = parent
+
+	local box = Instance.new("Frame")
+	box.Size = UDim2.new(0, 14, 0, 14)
+	box.Position = UDim2.new(0, 0, 0.5, 0)
+	box.AnchorPoint = Vector2.new(0, 0.5)
+	box.BackgroundColor3 = initial and Theme.Accent or Theme.ControlBg
+	box.BorderSizePixel = 0
+	box.ZIndex = 6
+	box.Parent = row
+	addStroke(box, Theme.Border, 1, false)
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -21, 1, 0)
+	lbl.Position = UDim2.new(0, 21, 0, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = labelText
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.TextColor3 = initial and Theme.TextActive or Theme.TextInactive
+	lbl.Font = Enum.Font.SourceSans
+	lbl.TextSize = 14
+	lbl.ZIndex = 6
+	lbl.Parent = row
+
+	local val = initial
+	local function applyCheckColor()
+		box.BackgroundColor3 = val and Theme.Accent or Theme.ControlBg
+		lbl.TextColor3 = val and Theme.TextActive or Theme.TextInactive
+	end
+
+	onAccentChanged(applyCheckColor)
+
+	local function setVal(newVal, fire)
+		val = not not newVal
+		applyCheckColor()
+		if fire and onChanged then
+			onChanged(val)
+		end
+	end
+
+	row.MouseButton1Click:Connect(function()
+		setVal(not val, true)
+	end)
+
+	return {
+		Set = function(v, fire) setVal(v, fire ~= false) end,
+		Get = function() return val end,
+	}
+end
+
+local function createActionButton(parent, labelText, order, onClick)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, 0, 0, 24)
+	btn.LayoutOrder = order
+	btn.BackgroundColor3 = Theme.ControlBg
+	btn.BorderSizePixel = 0
+	btn.Text = labelText
+	btn.TextColor3 = Theme.TextActive
+	btn.Font = Enum.Font.SourceSansBold
+	btn.TextSize = 13
+	btn.AutoButtonColor = false
+	btn.ZIndex = 6
+	btn.Parent = parent
+	addStroke(btn, Theme.Border, 1, false)
+
+	btn.MouseEnter:Connect(function()
+		btn.BackgroundColor3 = Theme.OptionHover
+	end)
+	btn.MouseLeave:Connect(function()
+		btn.BackgroundColor3 = Theme.ControlBg
+	end)
+	btn.MouseButton1Click:Connect(function()
+		if onClick then onClick() end
+	end)
+	return btn
+end
+local activeColorPickerClose = nil
+
+local function createColorRow(parent, titleText, initialColor, order, onChanged)
+	local currentColor = initialColor or WHITE
+	local h, s, v = Color3.toHSV(currentColor)
+
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, 0, 0, 22)
+	row.LayoutOrder = order
+	row.BackgroundTransparency = 1
+	row.ZIndex = 5
+	row.Parent = parent
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -34, 1, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = titleText
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.TextColor3 = Theme.TextActive
+	lbl.Font = Enum.Font.SourceSans
+	lbl.TextSize = 14
+	lbl.ZIndex = 6
+	lbl.Parent = row
+
+	local swatch = Instance.new("TextButton")
+	swatch.Size = UDim2.new(0, 28, 0, 14)
+	swatch.Position = UDim2.new(1, -28, 0.5, 0)
+	swatch.AnchorPoint = Vector2.new(0, 0.5)
+	swatch.BackgroundColor3 = currentColor
+	swatch.BorderSizePixel = 0
+	swatch.Text = ""
+	swatch.AutoButtonColor = false
+	swatch.ZIndex = 7
+	swatch.Parent = row
+	addStroke(swatch, Theme.Border, 1, false)
+
+	local pickerOuter = Instance.new("Frame")
+	pickerOuter.Name = "ReversalColorPicker"
+	pickerOuter.Size = UDim2.fromOffset(230, 253)
+	pickerOuter.Position = UDim2.fromOffset(0, 26)
+	pickerOuter.BackgroundColor3 = Theme.InnerBg
+	pickerOuter.BorderSizePixel = 0
+	pickerOuter.Visible = false
+	pickerOuter.ZIndex = 40
+	pickerOuter.Parent = row
+	addStroke(pickerOuter, Theme.Accent, 1.2, true)
+
+	local pickerTopLine = Instance.new("Frame")
+	pickerTopLine.Size = UDim2.new(1, 0, 0, 2)
+	pickerTopLine.BackgroundColor3 = Theme.Accent
+	pickerTopLine.BorderSizePixel = 0
+	pickerTopLine.ZIndex = 41
+	pickerTopLine.Parent = pickerOuter
+
+	onAccentChanged(function(c)
+		if pickerTopLine and pickerTopLine.Parent then
+			pickerTopLine.BackgroundColor3 = c
+		end
+	end)
+
+	local displayLabel = Instance.new("TextLabel")
+	displayLabel.Size = UDim2.new(1, -10, 0, 15)
+	displayLabel.Position = UDim2.fromOffset(5, 5)
+	displayLabel.BackgroundTransparency = 1
+	displayLabel.Text = titleText
+	displayLabel.TextXAlignment = Enum.TextXAlignment.Left
+	displayLabel.TextColor3 = Theme.TextActive
+	displayLabel.Font = Enum.Font.SourceSansBold
+	displayLabel.TextSize = 13
+	displayLabel.ZIndex = 41
+	displayLabel.Parent = pickerOuter
+
+	local satVibMap = Instance.new("ImageLabel")
+	satVibMap.Size = UDim2.fromOffset(200, 200)
+	satVibMap.Position = UDim2.fromOffset(5, 24)
+	satVibMap.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
+	satVibMap.BorderSizePixel = 0
+	satVibMap.Image = "rbxassetid://4155801252"
+	satVibMap.ZIndex = 41
+	satVibMap.Parent = pickerOuter
+	addStroke(satVibMap, Theme.Border, 1, false)
+
+	local cursorOuter = Instance.new("ImageLabel")
+	cursorOuter.AnchorPoint = Vector2.new(0.5, 0.5)
+	cursorOuter.Size = UDim2.fromOffset(6, 6)
+	cursorOuter.BackgroundTransparency = 1
+	cursorOuter.Image = "http://www.roblox.com/asset/?id=9619665977"
+	cursorOuter.ImageColor3 = Color3.new(0, 0, 0)
+	cursorOuter.ZIndex = 42
+	cursorOuter.Parent = satVibMap
+
+	local cursorInner = Instance.new("ImageLabel")
+	cursorInner.Size = UDim2.fromOffset(4, 4)
+	cursorInner.Position = UDim2.fromOffset(1, 1)
+	cursorInner.BackgroundTransparency = 1
+	cursorInner.Image = "http://www.roblox.com/asset/?id=9619665977"
+	cursorInner.ZIndex = 43
+	cursorInner.Parent = cursorOuter
+
+	local hueSelector = Instance.new("Frame")
+	hueSelector.Size = UDim2.fromOffset(15, 200)
+	hueSelector.Position = UDim2.fromOffset(210, 24)
+	hueSelector.BackgroundColor3 = Color3.new(1, 1, 1)
+	hueSelector.BorderSizePixel = 0
+	hueSelector.ZIndex = 41
+	hueSelector.Parent = pickerOuter
+	addStroke(hueSelector, Theme.Border, 1, false)
+
+	local seq = {}
+	for iHue = 0, 1, 0.1 do
+		table.insert(seq, ColorSequenceKeypoint.new(iHue, Color3.fromHSV(iHue, 1, 1)))
+	end
+	local hueGrad = Instance.new("UIGradient")
+	hueGrad.Color = ColorSequence.new(seq)
+	hueGrad.Rotation = 90
+	hueGrad.Parent = hueSelector
+
+	local hueCursor = Instance.new("Frame")
+	hueCursor.Size = UDim2.new(1, 0, 0, 2)
+	hueCursor.AnchorPoint = Vector2.new(0, 0.5)
+	hueCursor.BackgroundColor3 = Color3.new(1, 1, 1)
+	hueCursor.BorderColor3 = Color3.new(0, 0, 0)
+	hueCursor.ZIndex = 42
+	hueCursor.Parent = hueSelector
+
+	local hexBox = Instance.new("TextBox")
+	hexBox.Size = UDim2.new(0.5, -8, 0, 20)
+	hexBox.Position = UDim2.fromOffset(5, 228)
+	hexBox.BackgroundColor3 = Theme.ControlBg
+	hexBox.BorderSizePixel = 0
+	hexBox.PlaceholderText = "Hex color"
+	hexBox.Text = "#FFFFFF"
+	hexBox.TextColor3 = Theme.TextActive
+	hexBox.Font = Enum.Font.Code
+	hexBox.TextSize = 11
+	hexBox.ZIndex = 42
+	hexBox.Parent = pickerOuter
+	addStroke(hexBox, Theme.Border, 1, false)
+
+	local rgbBox = Instance.new("TextBox")
+	rgbBox.Size = UDim2.new(0.5, -8, 0, 20)
+	rgbBox.Position = UDim2.new(0.5, 3, 0, 228)
+	rgbBox.BackgroundColor3 = Theme.ControlBg
+	rgbBox.BorderSizePixel = 0
+	rgbBox.PlaceholderText = "RGB color"
+	rgbBox.Text = "255, 255, 255"
+	rgbBox.TextColor3 = Theme.TextActive
+	rgbBox.Font = Enum.Font.Code
+	rgbBox.TextSize = 11
+	rgbBox.ZIndex = 42
+	rgbBox.Parent = pickerOuter
+	addStroke(rgbBox, Theme.Border, 1, false)
+
+	local function refreshColorVisuals(fire)
+		currentColor = Color3.fromHSV(h, s, v)
+		satVibMap.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
+		swatch.BackgroundColor3 = currentColor
+		cursorOuter.Position = UDim2.new(s, 0, 1 - v, 0)
+		hueCursor.Position = UDim2.new(0, 0, h, 0)
+		hexBox.Text = "#" .. string.upper(currentColor:ToHex())
+		rgbBox.Text = string.format("%d, %d, %d",
+			math.floor(currentColor.R * 255 + 0.5),
+			math.floor(currentColor.G * 255 + 0.5),
+			math.floor(currentColor.B * 255 + 0.5)
+		)
+		if fire and onChanged then
+			onChanged(currentColor)
+		end
+	end
+
+	local function closePicker()
+		pickerOuter.Visible = false
+		row.ZIndex = 5
+	end
+
+	local function openPicker()
+		if activeColorPickerClose and activeColorPickerClose ~= closePicker then
+			activeColorPickerClose()
+		end
+		row.ZIndex = 40
+		pickerOuter.Visible = true
+		activeColorPickerClose = closePicker
+	end
+
+	swatch.MouseButton1Click:Connect(function()
+		if pickerOuter.Visible then
+			closePicker()
+			if activeColorPickerClose == closePicker then activeColorPickerClose = nil end
+		else
+			openPicker()
+		end
+	end)
+
+	local draggingSV, draggingHue = false, false
+
+	local function updateSV(pos)
+		local minX = satVibMap.AbsolutePosition.X
+		local maxX = minX + math.max(1, satVibMap.AbsoluteSize.X)
+		local minY = satVibMap.AbsolutePosition.Y
+		local maxY = minY + math.max(1, satVibMap.AbsoluteSize.Y)
+		s = math.clamp((pos.X - minX) / (maxX - minX), 0, 1)
+		v = 1 - math.clamp((pos.Y - minY) / (maxY - minY), 0, 1)
+		refreshColorVisuals(true)
+	end
+
+	local function updateHue(pos)
+		local minY = hueSelector.AbsolutePosition.Y
+		local maxY = minY + math.max(1, hueSelector.AbsoluteSize.Y)
+		h = math.clamp((pos.Y - minY) / (maxY - minY), 0, 1)
+		refreshColorVisuals(true)
+	end
+
+	satVibMap.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			draggingSV = true
+			updateSV(input.Position)
+		end
+	end)
+
+	hueSelector.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			draggingHue = true
+			updateHue(input.Position)
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			if draggingSV then updateSV(input.Position) end
+			if draggingHue then updateHue(input.Position) end
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			draggingSV = false
+			draggingHue = false
+		end
+	end)
+
+	hexBox.FocusLost:Connect(function(enter)
+		if enter then
+			local ok, parsed = pcall(Color3.fromHex, hexBox.Text)
+			if ok and typeof(parsed) == "Color3" then
+				h, s, v = Color3.toHSV(parsed)
+			end
+		end
+		refreshColorVisuals(enter)
+	end)
+
+	rgbBox.FocusLost:Connect(function(enter)
+		if enter then
+			local r, g, b = rgbBox.Text:match("(%d+),%s*(%d+),%s*(%d+)")
+			if r and g and b then
+				local parsed = Color3.fromRGB(
+					math.clamp(tonumber(r) or 255, 0, 255),
+					math.clamp(tonumber(g) or 255, 0, 255),
+					math.clamp(tonumber(b) or 255, 0, 255)
+				)
+				h, s, v = Color3.toHSV(parsed)
+			end
+		end
+		refreshColorVisuals(enter)
+	end)
+
+	refreshColorVisuals(false)
+
+	return {
+		Set = function(c)
+			h, s, v = Color3.toHSV(c)
+			refreshColorVisuals(false)
+		end,
+	}
+end
+
+local function createSlider(parent, labelText, minVal, maxVal, initialVal, decimals, suffix, order, onChanged)
+	local dec = decimals or 0
+	local mult = 10 ^ dec
+
+	local holder = Instance.new("Frame")
+	holder.Size = UDim2.new(1, 0, 0, 32)
+	holder.LayoutOrder = order
+	holder.BackgroundTransparency = 1
+	holder.ZIndex = 5
+	holder.Parent = parent
+
+	local topRow = Instance.new("Frame")
+	topRow.Size = UDim2.new(1, 0, 0, 15)
+	topRow.BackgroundTransparency = 1
+	topRow.ZIndex = 6
+	topRow.Parent = holder
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(0.64, 0, 1, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = labelText
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.TextColor3 = Theme.TextActive
+	lbl.Font = Enum.Font.SourceSans
+	lbl.TextSize = 13
+	lbl.ZIndex = 6
+	lbl.Parent = topRow
+
+	local valPill = Instance.new("TextLabel")
+	valPill.Size = UDim2.new(0, 56, 1, 0)
+	valPill.Position = UDim2.new(1, -56, 0, 0)
+	valPill.BackgroundColor3 = Theme.ControlBg
+	valPill.BorderSizePixel = 0
+	valPill.TextColor3 = Theme.TextActive
+	valPill.Font = Enum.Font.Code
+	valPill.TextSize = 11
+	valPill.ZIndex = 7
+	valPill.Parent = topRow
+	addCorner(valPill, 999)
+	addStroke(valPill, Theme.Border, 1, false)
+
+	local touchArea = Instance.new("TextButton")
+	touchArea.Size = UDim2.new(1, 0, 0, 16)
+	touchArea.Position = UDim2.new(0, 0, 0, 16)
+	touchArea.BackgroundTransparency = 1
+	touchArea.Text = ""
+	touchArea.AutoButtonColor = false
+	touchArea.ZIndex = 7
+	touchArea.Parent = holder
+
+	local track = Instance.new("Frame")
+	track.Size = UDim2.new(1, -12, 0, 6)
+	track.Position = UDim2.new(0, 6, 0.5, 0)
+	track.AnchorPoint = Vector2.new(0, 0.5)
+	track.BackgroundColor3 = Theme.PillTrack
+	track.BorderSizePixel = 0
+	track.ZIndex = 7
+	track.Parent = touchArea
+	addCorner(track, 999)
+
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.new(0, 0, 1, 0)
+	fill.BackgroundColor3 = Theme.Accent
+	fill.BorderSizePixel = 0
+	fill.ZIndex = 8
+	fill.Parent = track
+	addCorner(fill, 999)
+
+	local knob = Instance.new("Frame")
+	knob.Size = UDim2.new(0, 12, 0, 12)
+	knob.Position = UDim2.new(0, 0, 0.5, 0)
+	knob.AnchorPoint = Vector2.new(0.5, 0.5)
+	knob.BackgroundColor3 = Theme.KnobColor
+	knob.BorderSizePixel = 0
+	knob.ZIndex = 9
+	knob.Parent = track
+	addCorner(knob, 999)
+	local knobStroke = addStroke(knob, Theme.Accent, 1.5, false)
+
+	onAccentChanged(function(c)
+		if fill and fill.Parent then fill.BackgroundColor3 = c end
+		if knobStroke and knobStroke.Parent then knobStroke.Color = c end
+	end)
+
+	local current = math.clamp(tonumber(initialVal) or minVal, minVal, maxVal)
+	local span = math.max(1e-6, maxVal - minVal)
+
+	local function formatNum(n)
+		if dec <= 0 then
+			return tostring(math.floor(n + 0.5))
+		end
+		return string.format("%." .. tostring(dec) .. "f", n)
+	end
+
+	local function applyValue(newVal, fire)
+		current = math.clamp(math.floor((tonumber(newVal) or minVal) * mult + 0.5) / mult, minVal, maxVal)
+		local pct = math.clamp((current - minVal) / span, 0, 1)
+		fill.Size = UDim2.new(pct, 0, 1, 0)
+		knob.Position = UDim2.new(pct, 0, 0.5, 0)
+		valPill.Text = formatNum(current) .. (suffix or "")
+		if fire and onChanged then
+			onChanged(current)
+		end
+	end
+
+	applyValue(current, false)
+
+	local dragging = false
+	local function updateFromInput(input)
+		local alpha = (input.Position.X - track.AbsolutePosition.X) / math.max(1, track.AbsoluteSize.X)
+		applyValue(minVal + (maxVal - minVal) * math.clamp(alpha, 0, 1), true)
+	end
+
+	touchArea.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+			dragging = true
+			updateFromInput(input)
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
+			updateFromInput(input)
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+			dragging = false
+		end
+	end)
+end
+
+local activeDropdownClose = nil
+
+local function createDropdown(parent, labelText, options, initialOpt, order, onChanged)
+	local closedHeight = 39
+	local rowHeight = 24
+	local maxVisibleRows = 5
+	local visibleCount = math.min(#options, maxVisibleRows)
+	local expandedListHeight = visibleCount * rowHeight
+
+	local holder = Instance.new("Frame")
+	holder.Size = UDim2.new(1, 0, 0, closedHeight)
+	holder.LayoutOrder = order
+	holder.BackgroundTransparency = 1
+	holder.ClipsDescendants = false
+	holder.ZIndex = 10
+	holder.Parent = parent
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, 0, 0, 14)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = labelText
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.TextColor3 = Theme.TextActive
+	lbl.Font = Enum.Font.SourceSans
+	lbl.TextSize = 13
+	lbl.ZIndex = 10
+	lbl.Parent = holder
+
+	local currentOpt = initialOpt or options[1]
+
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, 0, 0, 23)
+	btn.Position = UDim2.new(0, 0, 0, 16)
+	btn.BackgroundColor3 = Theme.ControlBg
+	btn.BorderSizePixel = 0
+	btn.TextColor3 = Theme.TextActive
+	btn.Font = Enum.Font.SourceSans
+	btn.TextSize = 14
+	btn.TextXAlignment = Enum.TextXAlignment.Left
+	btn.Text = "  " .. tostring(currentOpt)
+	btn.AutoButtonColor = false
+	btn.ZIndex = 12
+	btn.Parent = holder
+	addStroke(btn, Theme.Border, 1, false)
+
+	local arrow = Instance.new("TextLabel")
+	arrow.Size = UDim2.new(0, 22, 1, 0)
+	arrow.Position = UDim2.new(1, -22, 0, 0)
+	arrow.BackgroundTransparency = 1
+	arrow.Text = "v"
+	arrow.TextColor3 = Theme.TextInactive
+	arrow.Font = Enum.Font.Code
+	arrow.TextSize = 12
+	arrow.ZIndex = 13
+	arrow.Parent = btn
+
+	local listScroller = Instance.new("ScrollingFrame")
+	listScroller.Name = "DropdownMenu"
+	listScroller.Size = UDim2.new(1, 0, 0, expandedListHeight)
+	listScroller.Position = UDim2.new(0, 0, 0, closedHeight)
+	listScroller.BackgroundColor3 = Theme.OptionBg
+	listScroller.BorderSizePixel = 0
+	listScroller.ScrollBarThickness = (#options > maxVisibleRows) and 3 or 0
+	listScroller.ScrollBarImageColor3 = Theme.Accent
+	listScroller.CanvasSize = UDim2.new(0, 0, 0, #options * rowHeight)
+	listScroller.Visible = false
+	listScroller.ZIndex = 25
+	listScroller.Parent = holder
+	addStroke(listScroller, Theme.Accent, 1, true)
+
+	local listLayout = Instance.new("UIListLayout")
+	listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	listLayout.Parent = listScroller
+
+	local isOpen = false
+	local optionItems = {}
+
+	local function refreshOptions()
+		for optName, item in pairs(optionItems) do
+			local selected = (optName == currentOpt)
+			item.btn.BackgroundColor3 = selected and Theme.AccentDark or Theme.OptionBg
+			item.btn.TextColor3 = selected and Theme.TextActive or Theme.TextInactive
+			item.marker.BackgroundColor3 = Theme.Accent
+			item.marker.Visible = selected
+		end
+		if isOpen then
+			arrow.TextColor3 = Theme.Accent
+		end
+		listScroller.ScrollBarImageColor3 = Theme.Accent
+	end
+
+	onAccentChanged(refreshOptions)
+
+	local function closeMenu()
+		isOpen = false
+		listScroller.Visible = false
+		holder.Size = UDim2.new(1, 0, 0, closedHeight)
+		arrow.Text = "v"
+		arrow.TextColor3 = Theme.TextInactive
+		holder.ZIndex = 10
+	end
+
+	local function openMenu()
+		if activeDropdownClose and activeDropdownClose ~= closeMenu then
+			activeDropdownClose()
+		end
+		isOpen = true
+		listScroller.Visible = true
+		holder.Size = UDim2.new(1, 0, 0, closedHeight + expandedListHeight + 2)
+		arrow.Text = "^"
+		arrow.TextColor3 = Theme.Accent
+		holder.ZIndex = 25
+		refreshOptions()
+		activeDropdownClose = closeMenu
+	end
+
+	for i, opt in ipairs(options) do
+		local optBtn = Instance.new("TextButton")
+		optBtn.Size = UDim2.new(1, 0, 0, rowHeight)
+		optBtn.LayoutOrder = i
+		optBtn.BackgroundColor3 = Theme.OptionBg
+		optBtn.BorderSizePixel = 0
+		optBtn.Text = "  " .. tostring(opt)
+		optBtn.TextXAlignment = Enum.TextXAlignment.Left
+		optBtn.Font = Enum.Font.SourceSans
+		optBtn.TextSize = 14
+		optBtn.AutoButtonColor = false
+		optBtn.ZIndex = 26
+		optBtn.Parent = listScroller
+
+		local marker = Instance.new("Frame")
+		marker.Size = UDim2.new(0, 3, 1, -4)
+		marker.Position = UDim2.new(0, 1, 0, 2)
+		marker.BackgroundColor3 = Theme.Accent
+		marker.BorderSizePixel = 0
+		marker.Visible = false
+		marker.ZIndex = 27
+		marker.Parent = optBtn
+
+		optBtn.MouseEnter:Connect(function()
+			if currentOpt ~= opt then
+				optBtn.BackgroundColor3 = Theme.OptionHover
+			end
+		end)
+
+		optBtn.MouseLeave:Connect(function()
+			if currentOpt ~= opt then
+				optBtn.BackgroundColor3 = Theme.OptionBg
+			end
+		end)
+
+		optBtn.MouseButton1Click:Connect(function()
+			currentOpt = opt
+			btn.Text = "  " .. tostring(currentOpt)
+			closeMenu()
+			if activeDropdownClose == closeMenu then
+				activeDropdownClose = nil
+			end
+			if onChanged then
+				onChanged(currentOpt)
+			end
+		end)
+
+		optionItems[opt] = { btn = optBtn, marker = marker }
+	end
+
+	refreshOptions()
+
+	btn.MouseButton1Click:Connect(function()
+		if isOpen then
+			closeMenu()
+			if activeDropdownClose == closeMenu then
+				activeDropdownClose = nil
+			end
+		else
+			openMenu()
+		end
+	end)
+end
+local function createFloatingButton(btnName, letter, yScale)
+	local button = Instance.new("TextButton")
+	button.Name = btnName
+	button.Size = UDim2.new(0, 52, 0, 52)
+	button.Position = UDim2.new(0.85, 0, yScale, 0)
+	button.BackgroundColor3 = Theme.OuterBg
+	button.BackgroundTransparency = 0.2
+	button.BorderSizePixel = 0
+	button.Text = letter
+	button.TextColor3 = SOFT_WHITE
+	button.TextStrokeTransparency = 0.2
+	button.TextScaled = true
+	button.Font = Enum.Font.GothamBold
+	button.Active = true
+	button.Visible = false
+	button.ZIndex = 12
+	button.Parent = screenGui
+	addCorner(button, 8)
+	addStroke(button, Theme.Accent, 1.2, true)
+	makeDraggable(button, true)
+	return button
+end
+
+local CamlockFloatingBtn = createFloatingButton("AButton", "A", 0.35)
+local FlyFloatingBtn = createFloatingButton("FButton", "F", 0.47)
+local SpeedFloatingBtn = createFloatingButton("SButton", "S", 0.59)
+local NoclipFloatingBtn = createFloatingButton("NButton", "N", 0.71)
+
+local SavedWhitelistUserIds = {}
+local ActiveWhitelistUserIds = {}
+local SelectedPlayer = nil
+local PlayerListRows = {}
+local rebuildPlayerListUI = nil
+local enforceWhitelistOnSystems = nil
+
+local function formatDisplayAndUser(plr)
+	if not plr then return "" end
+	if plr.DisplayName and plr.DisplayName ~= "" and plr.DisplayName ~= plr.Name then
+		return string.format("%s (@%s)", plr.DisplayName, plr.Name)
+	end
+	return string.format("%s (@%s)", plr.Name, plr.Name)
+end
+
+local function getCamera()
+	local cam = Workspace.CurrentCamera
+	if not cam or not cam:IsA("Camera") then
+		cam = Workspace:FindFirstChildOfClass("Camera")
+	end
+	return cam
+end
+
+local function hasAnyWhitelistedPlayers()
+	for uid, flag in pairs(ActiveWhitelistUserIds) do
+		if flag == true and tonumber(uid) ~= nil then
+			return true
+		end
+	end
+	return false
+end
+
+local function isPlayerWhitelisted(plr)
+	if not plr or plr == LocalPlayer then return false end
+	local uid = tonumber(plr.UserId)
+	return uid ~= nil and ActiveWhitelistUserIds[uid] == true
+end
+
+local function isPresentPlayer(plr)
+	return plr ~= nil and plr ~= LocalPlayer and plr.Parent ~= nil
+end
+
+local function isValidCombatTarget(plr)
+	if not isPresentPlayer(plr) then return false end
+	if not hasAnyWhitelistedPlayers() then
+		return true
+	end
+	return isPlayerWhitelisted(plr)
+end
+
+local HIT_PARTS = { "Head", "HumanoidRootPart", "UpperTorso", "Torso", "LowerTorso" }
+local PART_FALLBACKS = {
+	Head = { "Head" },
+	HumanoidRootPart = { "HumanoidRootPart", "Torso", "UpperTorso" },
+	UpperTorso = { "UpperTorso", "Torso", "HumanoidRootPart" },
+	Torso = { "Torso", "UpperTorso", "HumanoidRootPart" },
+	LowerTorso = { "LowerTorso", "Torso", "HumanoidRootPart" },
+}
+
+local function isPlayerDownOrDead(character)
+	if not character then return true end
+	local hum = character:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 1 or hum:GetState() == Enum.HumanoidStateType.Dead then
+		return true
+	end
+	local bodyEffects = character:FindFirstChild("BodyEffects")
+	local ko = bodyEffects and (bodyEffects:FindFirstChild("K.O") or bodyEffects:FindFirstChild("KO"))
+	if ko and ko:IsA("BoolValue") and ko.Value then
+		return true
+	end
+	return false
+end
+
+local function isAlive(character)
+	return not isPlayerDownOrDead(character)
+end
+
+local function resolveHitPart(character, partName)
+	if not character then return nil end
+	local direct = character:FindFirstChild(partName)
+	if direct and direct:IsA("BasePart") then return direct end
+	local aliases = PART_FALLBACKS[partName]
+	if aliases then
+		for _, name in ipairs(aliases) do
+			local part = character:FindFirstChild(name)
+			if part and part:IsA("BasePart") then return part end
+		end
+	end
+	return character:FindFirstChild("HumanoidRootPart") or character:FindFirstChild("Head")
+end
+
+local function getHumanoidRootPart(character)
+	if not character then return nil end
+	local hrp = character:FindFirstChild("HumanoidRootPart")
+	if hrp and hrp:IsA("BasePart") then return hrp end
+	local torso = character:FindFirstChild("Torso") or character:FindFirstChild("UpperTorso")
+	return (torso and torso:IsA("BasePart")) and torso or nil
+end
+
+local LastVelocityByPart = setmetatable({}, { __mode = "k" })
+local SmoothedVelocityByPart = setmetatable({}, { __mode = "k" })
+local SmoothedAimPos = nil
+
+local function getPartVelocity(part, dt)
+	local rawVel = part.AssemblyLinearVelocity
+	if not rawVel or rawVel.Magnitude < 0.05 then
+		rawVel = part.Velocity
+	end
+	rawVel = rawVel or Vector3.zero
+	if rawVel.Magnitude > 220 then
+		rawVel = LastVelocityByPart[part] or Vector3.zero
+	end
+	LastVelocityByPart[part] = rawVel
+
+	local smoothVel = SmoothedVelocityByPart[part] or rawVel
+	local alpha = math.clamp((dt or 0.016) * 16, 0.15, 0.65)
+	smoothVel = smoothVel:Lerp(rawVel, alpha)
+	SmoothedVelocityByPart[part] = smoothVel
+	return smoothVel
+end
+
+local function getPredictedPosition(part, leadTime, dt)
+	if not part or not part:IsA("BasePart") then return nil end
+	local pos = part.Position
+	local pred = math.clamp(tonumber(leadTime) or 0, 0, 0.2)
+	if pred > 0 then
+		local vel = getPartVelocity(part, dt)
+		pos = pos + (vel * pred)
+	end
+	return pos
+end
+
+local CamlockActive = false
+local CamlockPartName = "Head"
+local CamlockSmoothness = 0.15
+local CamlockPrediction = 0.12
+local LockedTarget = nil
+
+local STRAFE_MODES = {
+	"Orbit", "Reverse Orbit", "Figure-8", "Wave Hover",
+	"Underground", "Random Snap", "Random Dash", "Chaotic Chaos",
+}
+
+local CamlockStrafeEnabled = false
+local CamlockStrafeMode = "Orbit"
+local CamlockStrafeRadius = 10
+local CamlockStrafeSpeed = 6
+local CamlockStrafeHeightOffset = 0
+local StrafeAngle = 0
+local StrafeElapsed = 0
+local RandomStrafeTimer = 0
+local RandomStrafeOffset = Vector3.zero
+local RandomSnapPoint = Vector3.zero
+local RandomDashStart = Vector3.zero
+local RandomDashGoal = Vector3.zero
+local RandomDashProgress = 1
+local RandomDashDuration = 0.22
+local ChaosSeedPhase = math.random() * 100
+local StrafeSavedCollisions = {}
+local StrafeSavedGravity = nil
+
+local function getClosestToCenter(partName)
+	local cam = getCamera()
+	if not cam then return nil end
+	local vp = cam.ViewportSize
+	local center = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
+	local bestPlayer, bestDist = nil, math.huge
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if isValidCombatTarget(plr) and plr.Character then
+			local part = resolveHitPart(plr.Character, partName or "Head")
+			if part then
+				local screenPos, onScreen = cam:WorldToViewportPoint(part.Position)
+				if onScreen and screenPos.Z > 0 then
+					local dist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+					if dist < bestDist then
+						bestDist = dist
+						bestPlayer = plr
+					end
+				end
+			end
+		end
+	end
+	return bestPlayer
+end
+
+local function restoreStrafeCharacterState()
+	for part, wasCollide in pairs(StrafeSavedCollisions) do
+		if part and part.Parent and part:IsA("BasePart") then
+			pcall(function() part.CanCollide = wasCollide end)
+		end
+		StrafeSavedCollisions[part] = nil
+	end
+	if StrafeSavedGravity ~= nil then
+		pcall(function() Workspace.Gravity = StrafeSavedGravity end)
+		StrafeSavedGravity = nil
+	end
+	StrafeElapsed = 0
+	RandomStrafeTimer = 0
+	RandomStrafeOffset = Vector3.zero
+	RandomDashProgress = 1
+end
+
+local function syncAFloatingButtonColor()
+	CamlockFloatingBtn.TextColor3 = CamlockActive and SOFT_GREEN or WHITE
+end
+
+local function setCamlockState(state, forcedTarget)
+	if state then
+		local chosen = forcedTarget or (isValidCombatTarget(LockedTarget) and LockedTarget) or getClosestToCenter(CamlockPartName)
+		if not chosen then
+			CamlockActive = false
+			LockedTarget = nil
+			SmoothedAimPos = nil
+			restoreStrafeCharacterState()
+			syncAFloatingButtonColor()
+			return
+		end
+		CamlockActive = true
+		LockedTarget = chosen
+		SmoothedAimPos = nil
+		RandomStrafeTimer = 0
+		RandomDashProgress = 1
+	else
+		CamlockActive = false
+		LockedTarget = nil
+		SmoothedAimPos = nil
+		restoreStrafeCharacterState()
+	end
+	syncAFloatingButtonColor()
+end
+
+CamlockFloatingBtn.MouseButton1Click:Connect(function()
+	if CamlockFloatingBtn:GetAttribute("WasDragged") then return end
+	setCamlockState(not CamlockActive)
+end)
+
+local function computeSnappySmoothAlpha(smoothness, frameDt)
+	local s = math.clamp(tonumber(smoothness) or 0.15, 0, 1)
+	if s >= 0.999 then return 1 end
+	local rate = 3.5 + ((s ^ 1.85) * 116.5)
+	return math.clamp(1 - math.exp(-rate * frameDt), 0.04, 1)
+end
+
+local function stepCamlock(dt)
+	if not CamlockActive then return end
+	if not isValidCombatTarget(LockedTarget) then
+		LockedTarget = getClosestToCenter(CamlockPartName)
+		SmoothedAimPos = nil
+		if not LockedTarget then
+			setCamlockState(false)
+			return
+		end
+	end
+	local cam = getCamera()
+	if not cam or not LockedTarget.Character then return end
+
+	local targetPart = (CamlockPartName == "Head" and LockedTarget.Character:FindFirstChild("Head"))
+		or resolveHitPart(LockedTarget.Character, CamlockPartName)
+	local rawAimPos = getPredictedPosition(targetPart, CamlockPrediction, dt)
+	if not rawAimPos then return end
+
+	local frameDt = math.clamp(dt or 0.016, 0.001, 0.05)
+	local smoothVal = math.clamp(tonumber(CamlockSmoothness) or 0.15, 0, 1)
+
+	if smoothVal >= 0.999 then
+		SmoothedAimPos = rawAimPos
+		cam.CFrame = CFrame.lookAt(cam.CFrame.Position, rawAimPos)
+		return
+	end
+
+	if not SmoothedAimPos then
+		SmoothedAimPos = rawAimPos
+	else
+		local posAlpha = math.clamp(frameDt * 65, 0.45, 1)
+		SmoothedAimPos = SmoothedAimPos:Lerp(rawAimPos, posAlpha)
+	end
+
+	local desiredCFrame = CFrame.lookAt(cam.CFrame.Position, SmoothedAimPos)
+	local rotAlpha = computeSnappySmoothAlpha(smoothVal, frameDt)
+	if rotAlpha >= 1 then
+		cam.CFrame = desiredCFrame
+	else
+		cam.CFrame = cam.CFrame:Lerp(desiredCFrame, rotAlpha)
+	end
+end
+
+local function randomXZOffset(radius)
+	local angle = math.random() * math.pi * 2
+	local dist = radius * math.sqrt(math.random())
+	return Vector3.new(math.cos(angle) * dist, 0, math.sin(angle) * dist)
+end
+
+local function stepCamlockStrafe(dt)
+	if not CamlockStrafeEnabled or not CamlockActive or not isValidCombatTarget(LockedTarget) then
+		restoreStrafeCharacterState()
+		return
+	end
+	local char = LocalPlayer.Character
+	local root = char and getHumanoidRootPart(char)
+	local tRoot = LockedTarget.Character and getHumanoidRootPart(LockedTarget.Character)
+	if not root or not tRoot then return end
+
+	if StrafeSavedGravity == nil then
+		StrafeSavedGravity = Workspace.Gravity
+	end
+	pcall(function() Workspace.Gravity = 0 end)
+
+	for _, part in ipairs(char:GetDescendants()) do
+		if part:IsA("BasePart") then
+			if StrafeSavedCollisions[part] == nil then StrafeSavedCollisions[part] = part.CanCollide end
+			if part.CanCollide then pcall(function() part.CanCollide = false end) end
+		end
+	end
+
+	local stepDt = dt or 0.016
+	local radius = math.clamp(tonumber(CamlockStrafeRadius) or 10, 1, 80)
+	local speed = math.clamp(tonumber(CamlockStrafeSpeed) or 6, 0.2, 40)
+	local yOff = tonumber(CamlockStrafeHeightOffset) or 0
+	StrafeElapsed = StrafeElapsed + stepDt
+	StrafeAngle = (StrafeAngle + (speed * stepDt)) % (math.pi * 2)
+
+	local center = tRoot.Position
+	local desiredPos = center + Vector3.new(0, yOff, 0)
+
+	if CamlockStrafeMode == "Orbit" then
+		desiredPos = center + Vector3.new(math.cos(StrafeAngle) * radius, yOff, math.sin(StrafeAngle) * radius)
+	elseif CamlockStrafeMode == "Reverse Orbit" then
+		local rev = -StrafeAngle
+		desiredPos = center + Vector3.new(math.cos(rev) * radius, yOff, math.sin(rev) * radius)
+	elseif CamlockStrafeMode == "Figure-8" then
+		local t = StrafeAngle
+		desiredPos = center + Vector3.new(math.sin(t) * radius, yOff, (math.sin(2 * t) * 0.5) * radius)
+	elseif CamlockStrafeMode == "Wave Hover" then
+		local waveY = yOff + math.sin(StrafeElapsed * (speed * 0.7)) * 3.5
+		desiredPos = center + Vector3.new(math.cos(StrafeAngle) * radius, waveY, math.sin(StrafeAngle) * radius)
+	elseif CamlockStrafeMode == "Underground" then
+		local subRadius = math.min(radius, 7)
+		local subY = -math.abs(yOff) - 6.5
+		desiredPos = center + Vector3.new(math.cos(StrafeAngle) * subRadius, subY, math.sin(StrafeAngle) * subRadius)
+	elseif CamlockStrafeMode == "Random Snap" then
+		RandomStrafeTimer = RandomStrafeTimer - stepDt
+		if RandomStrafeTimer <= 0 then
+			RandomStrafeTimer = math.clamp(0.32 / math.max(speed * 0.2, 0.35), 0.08, 0.45)
+			RandomSnapPoint = randomXZOffset(radius) + Vector3.new(0, yOff + ((math.random() - 0.5) * 4), 0)
+		end
+		desiredPos = center + RandomSnapPoint
+	elseif CamlockStrafeMode == "Random Dash" then
+		if RandomDashProgress >= 1 then
+			RandomDashProgress = 0
+			RandomDashDuration = math.clamp(0.45 / math.max(speed * 0.25, 0.4), 0.12, 0.55)
+			RandomDashStart = root.Position - center
+			RandomDashGoal = randomXZOffset(radius) + Vector3.new(0, yOff + ((math.random() - 0.5) * 3), 0)
+		else
+			RandomDashProgress = math.min(1, RandomDashProgress + (stepDt / math.max(RandomDashDuration, 0.05)))
+		end
+		local ease = 1 - ((1 - RandomDashProgress) ^ 2)
+		desiredPos = center + RandomDashStart:Lerp(RandomDashGoal, ease)
+	elseif CamlockStrafeMode == "Chaotic Chaos" then
+		RandomStrafeTimer = RandomStrafeTimer - stepDt
+		if RandomStrafeTimer <= 0 then
+			RandomStrafeTimer = 0.14
+			local xz = randomXZOffset(radius * 1.15)
+			local yChoice = (math.random() < 0.25) and (-5.5) or (yOff + (math.random() - 0.5) * 6)
+			RandomStrafeOffset = xz + Vector3.new(0, yChoice, 0)
+		end
+		local swirl = Vector3.new(
+			math.cos(StrafeAngle * 1.7 + ChaosSeedPhase) * (radius * 0.45),
+			math.sin(StrafeAngle * 2.3) * 2,
+			math.sin(StrafeAngle * 1.7 + ChaosSeedPhase) * (radius * 0.45)
+		)
+		desiredPos = center + RandomStrafeOffset:Lerp(swirl, 0.35)
+	end
+
+	pcall(function()
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+		root.CFrame = CFrame.lookAt(desiredPos, center + Vector3.new(0, 1, 0))
+	end)
+end
+
+local HitboxEnabled = false
+local HitboxSize = 10
+local HitboxTransparency = 0.65
+local HitboxColor = SOFT_GREEN
+local HitboxOutlineColor = SOFT_GREEN
+local HitboxPartCache = {}
+local HitboxOutlineCache = {}
+local CharacterDeathConns = setmetatable({}, { __mode = "k" })
+
+local function removeHitboxOutline(part)
+	local box = HitboxOutlineCache[part]
+	if box then
+		pcall(function() box:Destroy() end)
+		HitboxOutlineCache[part] = nil
+	end
+end
+
+local function ensureHitboxOutline(part)
+	local box = HitboxOutlineCache[part]
+	if not box or not box.Parent then
+		box = Instance.new("SelectionBox")
+		box.Name = "SkinnyHitboxOutline"
+		box.Adornee = part
+		box.SurfaceTransparency = 1
+		box.Transparency = 0
+		box.LineThickness = 0.004
+		box.Parent = part
+		HitboxOutlineCache[part] = box
+	end
+	box.Color3 = HitboxOutlineColor
+	box.LineThickness = 0.004
+end
+
+local function restoreHitboxPart(part, saved)
+	removeHitboxOutline(part)
+	if not part or not part.Parent or not part:IsA("BasePart") then return end
+	pcall(function()
+		part.Size = saved.Size
+		part.Transparency = saved.Transparency
+		part.Material = saved.Material
+		part.Color = saved.Color
+		part.CanCollide = saved.CanCollide
+	end)
+end
+
+local function clearPlayerHitbox(plr)
+	local char = plr and plr.Character
+	local part = char and getHumanoidRootPart(char)
+	if part and HitboxPartCache[part] then
+		restoreHitboxPart(part, HitboxPartCache[part])
+		HitboxPartCache[part] = nil
+	end
+end
+
+local function restoreAllHitboxes()
+	for part, saved in pairs(HitboxPartCache) do
+		restoreHitboxPart(part, saved)
+		HitboxPartCache[part] = nil
+	end
+	for part in pairs(HitboxOutlineCache) do
+		removeHitboxOutline(part)
+	end
+end
+
+local function watchCharacterLifecycle(plr, char)
+	if not plr or plr == LocalPlayer or not char then return end
+	local oldList = CharacterDeathConns[plr]
+	if oldList then
+		for _, conn in ipairs(oldList) do pcall(function() conn:Disconnect() end) end
+	end
+	local conns = {}
+	CharacterDeathConns[plr] = conns
+
+	local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5)
+	if hum then
+		table.insert(conns, hum.Died:Connect(function() clearPlayerHitbox(plr) end))
+		table.insert(conns, hum:GetPropertyChangedSignal("Health"):Connect(function()
+			if hum.Health <= 1 then clearPlayerHitbox(plr) end
+		end))
+	end
+
+	local bodyEffects = char:FindFirstChild("BodyEffects") or char:WaitForChild("BodyEffects", 5)
+	if bodyEffects then
+		for _, name in ipairs({ "K.O", "KO" }) do
+			local koVal = bodyEffects:FindFirstChild(name)
+			if koVal and koVal:IsA("BoolValue") then
+				table.insert(conns, koVal:GetPropertyChangedSignal("Value"):Connect(function()
+					if koVal.Value then clearPlayerHitbox(plr) end
+				end))
+			end
+		end
+	end
+end
+
+local function updateHitboxes()
+	if not HitboxEnabled then
+		if next(HitboxPartCache) ~= nil or next(HitboxOutlineCache) ~= nil then restoreAllHitboxes() end
+		return
+	end
+	local activeParts = {}
+	local sz = math.clamp(tonumber(HitboxSize) or 0, 0, 500)
+	local targetSize = Vector3.new(sz, sz, sz)
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if isValidCombatTarget(plr) and plr.Character then
+			if isAlive(plr.Character) then
+				local part = getHumanoidRootPart(plr.Character)
+				if part then
+					activeParts[part] = true
+					if not HitboxPartCache[part] then
+						HitboxPartCache[part] = {
+							Size = part.Size,
+							Transparency = part.Transparency,
+							Material = part.Material,
+							Color = part.Color,
+							CanCollide = part.CanCollide,
+						}
+					end
+					pcall(function()
+						part.Size = targetSize
+						part.Transparency = math.clamp(tonumber(HitboxTransparency) or 0.65, 0, 1)
+						part.Material = Enum.Material.ForceField
+						part.Color = HitboxColor
+						part.CanCollide = false
+					end)
+					ensureHitboxOutline(part)
+				end
+			else
+				clearPlayerHitbox(plr)
+			end
+		end
+	end
+	for part, saved in pairs(HitboxPartCache) do
+		if not activeParts[part] then
+			restoreHitboxPart(part, saved)
+			HitboxPartCache[part] = nil
+		end
+	end
+end
+
+local TriggerBotActive = false
+local TriggerDelay = 0.1
+local TriggerMaxDistance = 100
+local TriggerLastShot = 0
+local TriggerBlacklist = {}
+
+local function setTriggerBotState(state)
+	TriggerBotActive = state
+end
+
+local function isValidTriggerTarget(hitInstance, distanceStuds)
+	if not hitInstance then return false end
+	if distanceStuds and distanceStuds > math.clamp(tonumber(TriggerMaxDistance) or 100, 1, 500) then
+		return false
+	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if isValidCombatTarget(plr) and plr.Character then
+			if hitInstance == plr.Character or hitInstance:IsDescendantOf(plr.Character) then
+				if isPlayerDownOrDead(plr.Character) then return false end
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function isToolBlacklisted(tool)
+	for _, name in ipairs(TriggerBlacklist) do
+		if tool.Name == name then return true end
+	end
+	return false
+end
+
+local function getAimTargetRaycast()
+	local cam = getCamera()
+	if not cam then return nil, math.huge end
+	local vp = cam.ViewportSize
+	local maxDist = math.clamp(tonumber(TriggerMaxDistance) or 100, 1, 500)
+	local centerRay = cam:ViewportPointToRay(vp.X * 0.5, vp.Y * 0.5)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = LocalPlayer.Character and { LocalPlayer.Character } or {}
+	local result = Workspace:Raycast(centerRay.Origin, centerRay.Direction * maxDist, params)
+	if result and result.Instance then
+		return result.Instance, result.Distance
+	end
+	return nil, math.huge
+end
+
+local function stepTriggerBot()
+	if not TriggerBotActive then return end
+	local now = os.clock()
+	if (now - TriggerLastShot) < math.clamp(tonumber(TriggerDelay) or 0.1, 0, 1) then return end
+	local targetInst, dist = getAimTargetRaycast()
+	if targetInst and isValidTriggerTarget(targetInst, dist) then
+		local tool = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildWhichIsA("Tool")
+		if tool and not isToolBlacklisted(tool) then
+			TriggerLastShot = now
+			pcall(function() tool:Activate() end)
+		end
+	end
+end
+local FlyActive, FlyMethod, FlySpeedVal = false, "CFrame", 60
+local SpeedActive, SpeedMethod, SpeedVal = false, "CFrame", 16
+local WalkSpeedMultiplierState = { active = false, baseline = 16, applied = nil }
+local NoclipActive, NoclipCollideCache = false, {}
+local AntiVoidEnabled, SavedFallenPartsDestroyHeight = false, nil
+local AntiStompEnabled = false
+local noclipDirectToggleRef = nil
+
+local function getMoveDirection(hum)
+	if not hum then return Vector3.zero end
+	local dir = hum.MoveDirection
+	return dir.Magnitude > 0.01 and dir.Unit or Vector3.zero
+end
+
+local function setFlyState(state)
+	FlyActive = state
+	FlyFloatingBtn.TextColor3 = FlyActive and SOFT_GREEN or SOFT_WHITE
+	local char = LocalPlayer.Character
+	local root = char and getHumanoidRootPart(char)
+	if root then
+		pcall(function()
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
+		end)
+	end
+end
+
+local function stepFly(dt)
+	if not FlyActive then return end
+	local char = LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local root = char and getHumanoidRootPart(char)
+	if not (char and hum and hum.Health > 0 and root) then return end
+
+	local cam = getCamera()
+	local moveDir = getMoveDirection(hum)
+	local vertical = 0
+	if UserInputService:IsKeyDown(Enum.KeyCode.Space) then vertical += 1 end
+	if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.C) then vertical -= 1 end
+
+	local flightVec = moveDir
+	if cam and moveDir.Magnitude > 0 then
+		local camLook = cam.CFrame.LookVector
+		local flatLook = Vector3.new(camLook.X, 0, camLook.Z)
+		local flatRight = Vector3.new(cam.CFrame.RightVector.X, 0, cam.CFrame.RightVector.Z)
+		local relZ = moveDir:Dot(flatLook.Magnitude > 0.001 and flatLook.Unit or Vector3.new(0, 0, -1))
+		local relX = moveDir:Dot(flatRight.Magnitude > 0.001 and flatRight.Unit or Vector3.new(1, 0, 0))
+		local worldDir = (cam.CFrame.LookVector * relZ) + (cam.CFrame.RightVector * relX)
+		if worldDir.Magnitude > 0.001 then flightVec = worldDir.Unit end
+	end
+	if vertical ~= 0 then
+		flightVec = flightVec + Vector3.new(0, vertical, 0)
+		if flightVec.Magnitude > 0.001 then flightVec = flightVec.Unit end
+	end
+
+	if FlyMethod == "Velocity" then
+		pcall(function() root.AssemblyLinearVelocity = flightVec * FlySpeedVal end)
+	else
+		pcall(function()
+			root.AssemblyLinearVelocity = Vector3.zero
+			if flightVec.Magnitude > 0.001 then
+				root.CFrame = root.CFrame + (flightVec * FlySpeedVal * dt)
+			end
+		end)
+	end
+end
+
+local function resetWalkSpeedMultiplier(hum)
+	local targetHum = hum or (LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid"))
+	if targetHum and WalkSpeedMultiplierState.applied ~= nil then
+		pcall(function()
+			targetHum.WalkSpeed = WalkSpeedMultiplierState.baseline
+		end)
+	end
+	WalkSpeedMultiplierState.active = false
+	WalkSpeedMultiplierState.applied = nil
+end
+
+local function applyWalkSpeedMultiplier(hum, desiredSpeed)
+	if not hum or hum.Health <= 0 then return end
+	if not WalkSpeedMultiplierState.active then
+		WalkSpeedMultiplierState.active = true
+		WalkSpeedMultiplierState.baseline = (hum.WalkSpeed > 0) and hum.WalkSpeed or 16
+	elseif hum.WalkSpeed ~= WalkSpeedMultiplierState.applied and hum.WalkSpeed > 0 then
+		WalkSpeedMultiplierState.baseline = hum.WalkSpeed
+	end
+
+	local ratio = math.max(0, tonumber(desiredSpeed) or 0) / 16
+	local computed = math.clamp(WalkSpeedMultiplierState.baseline * ratio, 0, 1000)
+	WalkSpeedMultiplierState.applied = computed
+	if math.abs(hum.WalkSpeed - computed) > 0.01 then
+		pcall(function() hum.WalkSpeed = computed end)
+	end
+end
+
+local function setSpeedState(state)
+	SpeedActive = state
+	SpeedFloatingBtn.TextColor3 = SpeedActive and SOFT_GREEN or SOFT_WHITE
+	if not SpeedActive then
+		resetWalkSpeedMultiplier()
+	end
+end
+
+local function stepSpeed(dt)
+	if not SpeedActive then return end
+	local char = LocalPlayer.Character
+	local root = char and getHumanoidRootPart(char)
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not char or not hum then return end
+	if SpeedMethod == "WalkSpeed Multiplier" then
+		applyWalkSpeedMultiplier(hum, SpeedVal)
+	else
+		resetWalkSpeedMultiplier(hum)
+		if root and hum.MoveDirection.Magnitude > 0.01 then
+			pcall(function() root.CFrame = root.CFrame + (hum.MoveDirection.Unit * math.max(0, SpeedVal) * dt) end)
+		end
+	end
+end
+
+local function restoreNoclipParts()
+	for part, wasCollide in pairs(NoclipCollideCache) do
+		if part and part.Parent and part:IsA("BasePart") then pcall(function() part.CanCollide = wasCollide end) end
+		NoclipCollideCache[part] = nil
+	end
+end
+
+local function setNoclipState(state, syncToggle)
+	NoclipActive = state
+	NoclipFloatingBtn.TextColor3 = NoclipActive and SOFT_GREEN or SOFT_WHITE
+	if syncToggle and noclipDirectToggleRef then
+		noclipDirectToggleRef.Set(state, false)
+	end
+	if not NoclipActive then restoreNoclipParts() end
+end
+
+local function stepNoclip()
+	if not NoclipActive then return end
+	local char = LocalPlayer.Character
+	if not char then return end
+	for _, part in ipairs(char:GetDescendants()) do
+		if part:IsA("BasePart") then
+			if NoclipCollideCache[part] == nil then NoclipCollideCache[part] = part.CanCollide end
+			if part.CanCollide then pcall(function() part.CanCollide = false end) end
+		end
+	end
+end
+
+local function applyAntiVoidState(state)
+	AntiVoidEnabled = state
+	if state then
+		if SavedFallenPartsDestroyHeight == nil then SavedFallenPartsDestroyHeight = Workspace.FallenPartsDestroyHeight end
+		Workspace.FallenPartsDestroyHeight = 0 / 0
+	elseif SavedFallenPartsDestroyHeight ~= nil then
+		Workspace.FallenPartsDestroyHeight, SavedFallenPartsDestroyHeight = SavedFallenPartsDestroyHeight, nil
+	end
+end
+
+local function stepAntiStomp()
+	if not AntiStompEnabled then return end
+	local char = LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local root = char and getHumanoidRootPart(char)
+	if hum and root and hum.Health > 0 and hum.Health <= 15 then
+		pcall(function()
+			hum:ChangeState(Enum.HumanoidStateType.Dead)
+			root.CFrame = root.CFrame + Vector3.new(0, 12, 0)
+		end)
+	end
+end
+
+local NAME_W, NAME_H = 90, 14
+local EspEnabled, EspUseTeamColor, EspNameDisplayMode = false, false, "Display (@User)"
+local EspTextSize, EspNameOffsetY, EspTextColor = 13, 3.6, SOFT_WHITE
+local EspHighlightTarget, EspTargetColor = true, SOFT_GREEN
+local BillboardEspPool = {}
+
+local function formatEspPlayerName(plr)
+	if EspNameDisplayMode == "Display Only" then return plr.DisplayName end
+	if EspNameDisplayMode == "Username Only" then return plr.Name end
+	return formatDisplayAndUser(plr)
+end
+
+local function clearCharacterEsp(data)
+	if not data then return end
+	for _, conn in ipairs(data.Connections or {}) do pcall(function() conn:Disconnect() end) end
+	data.Connections = {}
+	if data.NameGui then pcall(function() data.NameGui:Destroy() end) data.NameGui = nil end
+	data.NameLabel = nil
+end
+
+local function removeEspEntry(plr)
+	local data = BillboardEspPool[plr]
+	if not data then return end
+	clearCharacterEsp(data)
+	if data.CharConn then pcall(function() data.CharConn:Disconnect() end) data.CharConn = nil end
+	BillboardEspPool[plr] = nil
+end
+
+local function attachCharacterEsp(plr, data, char)
+	clearCharacterEsp(data)
+	if not char then return end
+	local hrp = char:WaitForChild("HumanoidRootPart", 10)
+	local hum = char:WaitForChild("Humanoid", 10)
+	if not hrp or not hum then return end
+	local old = hrp:FindFirstChild("ESPName")
+	if old then old:Destroy() end
+
+	local nameGui = Instance.new("BillboardGui")
+	nameGui.Name = "ESPName"
+	nameGui.Adornee = hrp
+	nameGui.AlwaysOnTop = true
+	nameGui.StudsOffset = Vector3.new(0, EspNameOffsetY, 0)
+	nameGui.Size = UDim2.fromOffset(NAME_W, NAME_H)
+	nameGui.ResetOnSpawn = false
+	nameGui.Enabled = false
+	nameGui.Parent = hrp
+
+	local nameLabel = Instance.new("TextLabel")
+	nameLabel.Size = UDim2.fromScale(1, 1)
+	nameLabel.BackgroundTransparency = 1
+	nameLabel.Text = formatEspPlayerName(plr)
+	nameLabel.Font = Enum.Font.GothamBold
+	nameLabel.TextSize = EspTextSize
+	nameLabel.TextColor3 = EspTextColor
+	nameLabel.TextStrokeTransparency = 0.72
+	nameLabel.Parent = nameGui
+
+	table.insert(data.Connections, hum.Died:Connect(function() clearCharacterEsp(data) end))
+	data.NameGui, data.NameLabel = nameGui, nameLabel
+end
+
+local function createBillboardEspEntry(plr)
+	if plr == LocalPlayer or BillboardEspPool[plr] then return BillboardEspPool[plr] end
+	local data = { Player = plr, Connections = {}, CharConn = nil }
+	BillboardEspPool[plr] = data
+	data.CharConn = plr.CharacterAdded:Connect(function(char) task.spawn(attachCharacterEsp, plr, data, char) end)
+	if plr.Character then task.spawn(attachCharacterEsp, plr, data, plr.Character) end
+	return data
+end
+
+local function updateBillboardEsp()
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and not BillboardEspPool[plr] then createBillboardEspEntry(plr) end
+	end
+	local lockedPlr = CamlockActive and LockedTarget or nil
+	local anyWhitelisted = hasAnyWhitelistedPlayers()
+	for plr, data in pairs(BillboardEspPool) do
+		local char = plr.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		local allowedByList = (not anyWhitelisted) or isPlayerWhitelisted(plr)
+		local show = EspEnabled and allowedByList and plr.Parent ~= nil and char ~= nil and hum ~= nil and hum.Health > 0
+		if data.NameGui then
+			data.NameGui.Enabled = show
+			data.NameGui.StudsOffset = Vector3.new(0, EspNameOffsetY, 0)
+		end
+		if show and data.NameLabel then
+			local isLocked = (lockedPlr == plr)
+			local teamColor = (EspUseTeamColor and plr.TeamColor) and plr.TeamColor.Color or nil
+			data.NameLabel.Text = formatEspPlayerName(plr)
+			data.NameLabel.TextSize = EspTextSize
+			if EspHighlightTarget and isLocked then
+				data.NameLabel.TextColor3 = EspTargetColor
+			else
+				data.NameLabel.TextColor3 = teamColor or EspTextColor
+			end
+		end
+	end
+end
+
+enforceWhitelistOnSystems = function()
+	if LockedTarget and not isValidCombatTarget(LockedTarget) then
+		LockedTarget = getClosestToCenter(CamlockPartName)
+		SmoothedAimPos = nil
+		if not LockedTarget and CamlockActive then
+			setCamlockState(false)
+		end
+	elseif CamlockActive and hasAnyWhitelistedPlayers() and not isPlayerWhitelisted(LockedTarget) then
+		LockedTarget = getClosestToCenter(CamlockPartName)
+		SmoothedAimPos = nil
+	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and not isValidCombatTarget(plr) then
+			clearPlayerHitbox(plr)
+		end
+	end
+	updateBillboardEsp()
+end
+
+FlyFloatingBtn.MouseButton1Click:Connect(function()
+	if FlyFloatingBtn:GetAttribute("WasDragged") then return end
+	setFlyState(not FlyActive)
+end)
+SpeedFloatingBtn.MouseButton1Click:Connect(function()
+	if SpeedFloatingBtn:GetAttribute("WasDragged") then return end
+	setSpeedState(not SpeedActive)
+end)
+NoclipFloatingBtn.MouseButton1Click:Connect(function()
+	if NoclipFloatingBtn:GetAttribute("WasDragged") then return end
+	setNoclipState(not NoclipActive, true)
+end)
+LocalPlayer.CharacterAdded:Connect(function()
+	WalkSpeedMultiplierState.active = false
+	WalkSpeedMultiplierState.applied = nil
+	setFlyState(false)
+	restoreStrafeCharacterState()
+end)
+-- Combat: Left (aimbot / settings), Right (hitbox / players)
+local cL1, cL2, cR1, cR2 = createTwoColumnSubTabs(tabPages["Combat"], {
+	left = { "aimbot", "settings" },
+	right = { "hitbox", "players" },
+})
+
+local CamlockBox = createGroupBox(cL1, "Camlock", 1)
+createCheckbox(CamlockBox, "Floating 'A' Button", false, 1, function(v)
+	CamlockFloatingBtn.Visible = v
+	if not v then setCamlockState(false) end
+end)
+createDropdown(CamlockBox, "Hit Part", HIT_PARTS, HIT_PARTS[1], 2, function(v)
+	CamlockPartName = v
+end)
+createSlider(CamlockBox, "Smoothness", 0, 1, 0.15, 2, "", 3, function(v)
+	CamlockSmoothness = math.clamp(tonumber(v) or 0.15, 0, 1)
+end)
+createSlider(CamlockBox, "Prediction", 0, 0.20, 0.12, 3, "", 4, function(v)
+	CamlockPrediction = math.clamp(tonumber(v) or 0, 0, 0.20)
+	SmoothedAimPos = nil
+end)
+
+local CamlockStrafeBox = createGroupBox(cL2, "Camlock Strafe", 1)
+createCheckbox(CamlockStrafeBox, "Enable Strafe", false, 1, function(v)
+	CamlockStrafeEnabled = v
+	if not v then restoreStrafeCharacterState() end
+end)
+createDropdown(CamlockStrafeBox, "Strafe Mode", STRAFE_MODES, STRAFE_MODES[1], 2, function(v)
+	CamlockStrafeMode = v
+	RandomStrafeTimer = 0
+	RandomDashProgress = 1
+end)
+createSlider(CamlockStrafeBox, "Strafe Radius", 1, 80, 10, 1, "", 3, function(v)
+	CamlockStrafeRadius = v
+end)
+createSlider(CamlockStrafeBox, "Strafe Speed", 0.2, 40, 6, 1, "", 4, function(v)
+	CamlockStrafeSpeed = v
+end)
+createSlider(CamlockStrafeBox, "Height Offset", -25, 25, 0, 1, "", 5, function(v)
+	CamlockStrafeHeightOffset = v
+end)
+
+local HitboxBox = createGroupBox(cR1, "Hitbox Expander", 1)
+createCheckbox(HitboxBox, "Hitbox Expander", false, 1, function(v)
+	HitboxEnabled = v
+	if not v then restoreAllHitboxes() end
+end)
+createColorRow(HitboxBox, "Hitbox & Outline Color", SOFT_GREEN, 2, function(c)
+	HitboxColor = c
+	HitboxOutlineColor = c
+end)
+createSlider(HitboxBox, "Size", 0, 500, 10, 0, "", 3, function(v)
+	HitboxSize = v
+end)
+createSlider(HitboxBox, "Transparency", 0, 1, 0.65, 2, "", 4, function(v)
+	HitboxTransparency = v
+end)
+
+local TriggerBotBox = createGroupBox(cR1, "Trigger Bot", 2)
+createCheckbox(TriggerBotBox, "Trigger Bot (Mobile)", false, 1, function(v)
+	setTriggerBotState(v)
+end)
+createSlider(TriggerBotBox, "Trigger Delay", 0, 1, 0.1, 2, "s", 2, function(v)
+	TriggerDelay = v
+end)
+createSlider(TriggerBotBox, "Trigger Distance", 5, 500, 100, 0, " studs", 3, function(v)
+	TriggerMaxDistance = v
+end)
+
+local WhitelistBox = createGroupBox(cR2, "Player List", 1)
+
+local PlayerListFrame = Instance.new("Frame")
+PlayerListFrame.Name = "PlayerListContainer"
+PlayerListFrame.Size = UDim2.new(1, 0, 0, 140)
+PlayerListFrame.LayoutOrder = 1
+PlayerListFrame.BackgroundColor3 = Theme.ControlBg
+PlayerListFrame.BorderSizePixel = 0
+PlayerListFrame.ZIndex = 5
+PlayerListFrame.Parent = WhitelistBox
+addStroke(PlayerListFrame, Theme.Border, 1, false)
+
+local PlayerScroll = Instance.new("ScrollingFrame")
+PlayerScroll.Name = "PlayerScroll"
+PlayerScroll.Size = UDim2.new(1, -6, 1, -6)
+PlayerScroll.Position = UDim2.new(0, 3, 0, 3)
+PlayerScroll.BackgroundTransparency = 1
+PlayerScroll.BorderSizePixel = 0
+PlayerScroll.ScrollBarThickness = 3
+PlayerScroll.ScrollBarImageColor3 = Theme.Accent
+PlayerScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+PlayerScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+PlayerScroll.ZIndex = 6
+PlayerScroll.Parent = PlayerListFrame
+
+onAccentChanged(function(c)
+	if PlayerScroll and PlayerScroll.Parent then
+		PlayerScroll.ScrollBarImageColor3 = c
+	end
+end)
+
+local PlayerListLayout = Instance.new("UIListLayout")
+PlayerListLayout.Padding = UDim.new(0, 3)
+PlayerListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+PlayerListLayout.Parent = PlayerScroll
+
+local function syncPlayerListRowColors()
+	for plr, btn in pairs(PlayerListRows) do
+		if btn and btn.Parent then
+			local wl = isPlayerWhitelisted(plr)
+			local isSel = (SelectedPlayer == plr)
+			btn.TextColor3 = wl and RED_WHITELIST or (isSel and Theme.TextActive or Theme.TextInactive)
+			btn.BackgroundColor3 = wl and Theme.AccentDark or (isSel and Theme.OptionHover or Theme.SubTabOff)
+			local stroke = btn:FindFirstChildOfClass("UIStroke")
+			if stroke then
+				stroke.Color = wl and RED_WHITELIST or (isSel and Theme.Accent or Theme.Border)
+			end
+		end
+	end
+end
+
+onAccentChanged(syncPlayerListRowColors)
+
+local function togglePlayerWhitelist(plr)
+	if not isPresentPlayer(plr) then return end
+	SelectedPlayer = plr
+	local uid = tonumber(plr.UserId)
+	if uid then
+		if SavedWhitelistUserIds[uid] then
+			SavedWhitelistUserIds[uid] = nil
+			ActiveWhitelistUserIds[uid] = nil
+		else
+			SavedWhitelistUserIds[uid] = true
+			ActiveWhitelistUserIds[uid] = true
+		end
+	end
+	syncPlayerListRowColors()
+	enforceWhitelistOnSystems()
+end
+
+rebuildPlayerListUI = function()
+	for _, child in ipairs(PlayerScroll:GetChildren()) do
+		if child:IsA("TextButton") or child:IsA("TextLabel") then
+			child:Destroy()
+		end
+	end
+	table.clear(PlayerListRows)
+
+	local list = {}
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer then
+			local uid = tonumber(plr.UserId)
+			if uid and SavedWhitelistUserIds[uid] then
+				ActiveWhitelistUserIds[uid] = true
+			end
+			table.insert(list, plr)
+		end
+	end
+	table.sort(list, function(a, b)
+		return string.lower(a.Name) < string.lower(b.Name)
+	end)
+
+	if SelectedPlayer and not isPresentPlayer(SelectedPlayer) then
+		SelectedPlayer = nil
+	end
+
+	if #list == 0 then
+		local emptyLbl = Instance.new("TextLabel")
+		emptyLbl.Name = "EmptyPlayersLabel"
+		emptyLbl.Size = UDim2.new(1, -4, 0, 24)
+		emptyLbl.BackgroundTransparency = 1
+		emptyLbl.Text = "No other players in server"
+		emptyLbl.Font = Enum.Font.SourceSans
+		emptyLbl.TextSize = 13
+		emptyLbl.TextColor3 = Theme.TextInactive
+		emptyLbl.ZIndex = 7
+		emptyLbl.Parent = PlayerScroll
+	else
+		for idx, plr in ipairs(list) do
+			local wl = isPlayerWhitelisted(plr)
+			local isSel = (SelectedPlayer == plr)
+
+			local row = Instance.new("TextButton")
+			row.Name = "PlayerRow_" .. tostring(plr.UserId)
+			row.LayoutOrder = idx
+			row.Size = UDim2.new(1, -4, 0, 23)
+			row.BackgroundColor3 = wl and Theme.AccentDark or (isSel and Theme.OptionHover or Theme.SubTabOff)
+			row.BorderSizePixel = 0
+			row.Text = "  " .. formatDisplayAndUser(plr) .. (wl and "  [WL]" or "")
+			row.TextXAlignment = Enum.TextXAlignment.Left
+			row.Font = wl and Enum.Font.SourceSansBold or Enum.Font.SourceSans
+			row.TextSize = 13
+			row.TextColor3 = wl and RED_WHITELIST or (isSel and Theme.TextActive or Theme.TextInactive)
+			row.AutoButtonColor = false
+			row.ZIndex = 7
+			row.Parent = PlayerScroll
+			addStroke(row, wl and RED_WHITELIST or (isSel and Theme.Accent or Theme.Border), 1, false)
+
+			PlayerListRows[plr] = row
+			row.MouseButton1Click:Connect(function()
+				togglePlayerWhitelist(plr)
+				rebuildPlayerListUI()
+			end)
+		end
+	end
+
+	enforceWhitelistOnSystems()
+end
+
+createActionButton(WhitelistBox, "Toggle Whitelist Selected", 2, function()
+	if isPresentPlayer(SelectedPlayer) then
+		togglePlayerWhitelist(SelectedPlayer)
+		rebuildPlayerListUI()
+	end
+end)
+
+createActionButton(WhitelistBox, "Clear Whitelist", 3, function()
+	table.clear(ActiveWhitelistUserIds)
+	table.clear(SavedWhitelistUserIds)
+	syncPlayerListRowColors()
+	rebuildPlayerListUI()
+end)
+
+-- Movement: Left (fly / speed), Right (noclip / anti)
+local mL1, mL2, mR1, mR2 = createTwoColumnSubTabs(tabPages["Movement"], {
+	left = { "fly", "speed" },
+	right = { "noclip", "anti" },
+})
+
+local FlyBox = createGroupBox(mL1, "Fly", 1)
+createCheckbox(FlyBox, "Show Floating 'F' Button", false, 1, function(v)
+	FlyFloatingBtn.Visible = v
+	if not v then setFlyState(false) end
+end)
+createDropdown(FlyBox, "Fly Method", { "CFrame", "Velocity" }, "CFrame", 2, function(v)
+	FlyMethod = v
+end)
+createSlider(FlyBox, "Fly Speed", 0, 1000, 60, 0, "", 3, function(v)
+	FlySpeedVal = v
+end)
+
+local SpeedBox = createGroupBox(mL2, "Speed", 1)
+createCheckbox(SpeedBox, "Show Floating 'S' Button", false, 1, function(v)
+	SpeedFloatingBtn.Visible = v
+	if not v then setSpeedState(false) end
+end)
+createDropdown(SpeedBox, "Speed Method", { "CFrame", "WalkSpeed Multiplier" }, "CFrame", 2, function(v)
+	SpeedMethod = v
+	if v ~= "WalkSpeed Multiplier" then resetWalkSpeedMultiplier() end
+end)
+createSlider(SpeedBox, "Speed", 0, 1000, 16, 0, "", 3, function(v)
+	SpeedVal = v
+end)
+
+local NoclipBox = createGroupBox(mR1, "Noclip", 1)
+createCheckbox(NoclipBox, "Show Floating 'N' Button (Noclip)", false, 1, function(v)
+	NoclipFloatingBtn.Visible = v
+	if not v then setNoclipState(false, true) end
+end)
+noclipDirectToggleRef = createCheckbox(NoclipBox, "Noclip", false, 2, function(v)
+	setNoclipState(v, false)
+end)
+
+local AntiBox = createGroupBox(mR2, "Anti", 1)
+createCheckbox(AntiBox, "Anti Stomp", false, 1, function(v)
+	AntiStompEnabled = v
+end)
+createCheckbox(AntiBox, "FallenPartsDestroyHeight = 0/0", false, 2, function(v)
+	applyAntiVoidState(v)
+end)
+
+-- Visuals: Left (esp / colors), Right (target / format)
+local vL1, vL2, vR1, vR2 = createTwoColumnSubTabs(tabPages["Visuals"], {
+	left = { "esp", "colors" },
+	right = { "target", "format" },
+})
+
+local EspBox = createGroupBox(vL1, "Name ESP", 1)
+createCheckbox(EspBox, "Enable Name ESP", false, 1, function(v)
+	EspEnabled = v
+	updateBillboardEsp()
+end)
+createCheckbox(EspBox, "Use Team Colors", false, 2, function(v)
+	EspUseTeamColor = v
+end)
+
+local EspColorsBox = createGroupBox(vL2, "ESP Colors", 1)
+createColorRow(EspColorsBox, "Name Color", WHITE, 1, function(c)
+	EspTextColor = c
+end)
+createColorRow(EspColorsBox, "Locked Target Color Swatch", SOFT_GREEN, 2, function(c)
+	EspTargetColor = c
+	updateBillboardEsp()
+end)
+
+local EspTargetBox = createGroupBox(vR1, "Target Highlight", 1)
+createCheckbox(EspTargetBox, "Locked Target Color", true, 1, function(v)
+	EspHighlightTarget = v
+	updateBillboardEsp()
+end)
+
+local EspFormatBox = createGroupBox(vR2, "Name Format", 1)
+createDropdown(EspFormatBox, "Name Format", { "Display (@User)", "Display Only", "Username Only" }, "Display (@User)", 1, function(v)
+	EspNameDisplayMode = v
+end)
+
+-- Settings: Left (theme / window), Right (layout / session)
+local sL1, sL2, sR1, sR2 = createTwoColumnSubTabs(tabPages["Settings"], {
+	left = { "theme", "window" },
+	right = { "layout", "session" },
+})
+
+local ThemeBox = createGroupBox(sL1, "Accent Theme", 1)
+createColorRow(ThemeBox, "UI Accent Color", Theme.Accent, 1, function(c)
+	applyThemeAccent(c)
+end)
+
+local WindowBox = createGroupBox(sL2, "Window", 1)
+createCheckbox(WindowBox, "Lock Window Drag", false, 1, function(locked)
+	State.CanDrag = not locked
+end)
+
+local LayoutBox = createGroupBox(sR1, "UI Scale", 1)
+createActionButton(LayoutBox, "Reset Window Position", 1, function()
+	mainFrame.Position = UDim2.new(0.5, 0, 0.52, 0)
+end)
+
+local SessionBox = createGroupBox(sR2, "Session", 1)
+local isUnloaded = false
+local function unloadAll()
+	if isUnloaded then return end
+	isUnloaded = true
+	pcall(function() RunService:UnbindFromRenderStep("ReversalCamlockSnapStep") end)
+	setCamlockState(false)
+	setTriggerBotState(false)
+	resetWalkSpeedMultiplier()
+	restoreAllHitboxes()
+	restoreStrafeCharacterState()
+	setFlyState(false)
+	setSpeedState(false)
+	setNoclipState(false, false)
+	applyAntiVoidState(false)
+	for plr in pairs(BillboardEspPool) do
+		removeEspEntry(plr)
+	end
+	if screenGui then
+		pcall(function() screenGui:Destroy() end)
+	end
+end
+
+createActionButton(SessionBox, "Unload UI", 1, function()
+	unloadAll()
+end)
+
+rebuildPlayerListUI()
+
+for _, plr in ipairs(Players:GetPlayers()) do
+	if plr ~= LocalPlayer then
+		local uid = tonumber(plr.UserId)
+		if uid and SavedWhitelistUserIds[uid] then
+			ActiveWhitelistUserIds[uid] = true
+		end
+		createBillboardEspEntry(plr)
+		if plr.Character then task.spawn(watchCharacterLifecycle, plr, plr.Character) end
+		plr.CharacterAdded:Connect(function(char) task.spawn(watchCharacterLifecycle, plr, char) end)
+	end
+end
+
+Players.PlayerAdded:Connect(function(plr)
+	if isUnloaded then return end
+	if plr ~= LocalPlayer then
+		local uid = tonumber(plr.UserId)
+		if uid and SavedWhitelistUserIds[uid] then
+			ActiveWhitelistUserIds[uid] = true
+		end
+		createBillboardEspEntry(plr)
+		plr.CharacterAdded:Connect(function(char) task.spawn(watchCharacterLifecycle, plr, char) end)
+	end
+	task.defer(rebuildPlayerListUI)
+end)
+
+Players.PlayerRemoving:Connect(function(plr)
+	if isUnloaded then return end
+	local uid = tonumber(plr.UserId)
+	if uid then
+		ActiveWhitelistUserIds[uid] = nil
+	end
+	if LockedTarget == plr then LockedTarget = nil end
+	if SelectedPlayer == plr then SelectedPlayer = nil end
+	removeEspEntry(plr)
+	clearPlayerHitbox(plr)
+	CharacterDeathConns[plr] = nil
+	task.defer(rebuildPlayerListUI)
+end)
+
+RunService.Stepped:Connect(function()
+	if isUnloaded then return end
+	stepNoclip()
+end)
+
+RunService.Heartbeat:Connect(function(dt)
+	if isUnloaded then return end
+	stepCamlockStrafe(dt)
+	stepFly(dt)
+	stepSpeed(dt)
+	stepAntiStomp()
+	stepTriggerBot()
+	if AntiVoidEnabled then
+		Workspace.FallenPartsDestroyHeight = 0 / 0
+	end
+end)
+
+local CAMLOCK_RENDER_STEP = "ReversalCamlockSnapStep"
+pcall(function() RunService:UnbindFromRenderStep(CAMLOCK_RENDER_STEP) end)
+RunService:BindToRenderStep(CAMLOCK_RENDER_STEP, Enum.RenderPriority.Camera.Value + 1, function(dt)
+	if isUnloaded then return end
+	Camera = getCamera()
+	stepCamlock(dt)
+end)
+
+RunService.RenderStepped:Connect(function()
+	if isUnloaded then return end
+	updateHitboxes()
+	updateBillboardEsp()
+end)
