@@ -1,0 +1,199 @@
+if _G.AureusCleanup then
+	pcall(_G.AureusCleanup)
+	_G.AureusCleanup = nil
+end
+
+----------------------------------------------------------------
+-- SERVICES / BASICS
+----------------------------------------------------------------
+local Players      = game:GetService("Players")
+local UIS          = game:GetService("UserInputService")
+local RunService   = game:GetService("RunService")
+local RS           = game:GetService("ReplicatedStorage")
+local VIM          = game:GetService("VirtualInputManager")
+local TweenService = game:GetService("TweenService")
+local GuiService   = game:GetService("GuiService")
+
+local LP        = Players.LocalPlayer
+local mouse     = LP:GetMouse()
+local PlayerGui = LP:WaitForChild("PlayerGui")
+
+-- Da Hood (PlaceId 2788229376): silent aim is blocked here (ban risk): its UI is removed, its
+-- engine never runs, and the Silent Aim box explains why.
+local SILENT_BLOCKED = game.PlaceId == 2788229376 or game.GameId == 2788229376
+
+local alive = true
+local conns = {}
+local function connect(sig, fn)
+	local c = sig:Connect(fn)
+	table.insert(conns, c)
+	return c
+end
+
+----------------------------------------------------------------
+-- LOAD LINORIALIB
+----------------------------------------------------------------
+local libraryUrl = "https://raw.githubusercontent.com/Terriferlolfree/Terriferlolfree/refs/heads/main/Library.lua-3.txt"
+local repo = "https://raw.githubusercontent.com/violin-suzutsuki/LinoriaLib/main/"
+local Library, ThemeManager, SaveManager
+local function __iife()
+	local files = {
+		Library = { url = libraryUrl, path = "Library.lua" },
+		ThemeManager = { url = repo .. "addons/ThemeManager.lua", path = "addons/ThemeManager.lua" },
+		SaveManager = { url = repo .. "addons/SaveManager.lua", path = "addons/SaveManager.lua" },
+	}
+	local srcs = {}
+	for name, info in pairs(files) do
+		local cp = "Aureus/lib_" .. name .. ".lua"
+		local cached
+		pcall(function()
+			if readfile and isfile and isfile(cp) then
+				local s = readfile(cp)
+				if type(s) == "string" and #s > 200 then cached = s end
+			end
+		end)
+		if cached then
+			srcs[name] = cached
+		else
+			task.spawn(function()
+				local ok, s = pcall(function() return game:HttpGet(info.url) end)
+				if ok and type(s) == "string" then
+					srcs[name] = s
+					pcall(function()
+						if writefile and isfolder and makefolder then
+							if not isfolder("Aureus") then makefolder("Aureus") end
+							writefile(cp, s)
+						end
+					end)
+				else
+					srcs[name] = false
+				end
+			end)
+		end
+	end
+	local t0 = os.clock()
+	while (srcs.Library == nil or srcs.ThemeManager == nil or srcs.SaveManager == nil) and os.clock() - t0 < 20 do
+		task.wait()
+	end
+	assert(srcs.Library and srcs.ThemeManager and srcs.SaveManager, "[Aureus] couldn't get LinoriaLib")
+	local libSrc = srcs.Library
+		:gsub("BaseAddons%.__index = Funcs;", "%0 Library.__AddonFuncs = Funcs;")
+		:gsub("BaseGroupbox%.__index = Funcs;", "%0 Library.__GroupFuncs = Funcs;")
+	do
+		local a = libSrc:find("            task.spawn(function()\n                -- TODO: add cursor fade?", 1, true)
+		local b = a and libSrc:find("\n        end;\n\n        for _, Desc in next, Outer:GetDescendants() do", a, true)
+		if a and b then
+			libSrc = libSrc:sub(1, a - 1) .. libSrc:sub(b + 1)
+		end
+	end
+	Library = loadstring(libSrc)()
+	ThemeManager = loadstring(srcs.ThemeManager)()
+	SaveManager = loadstring(srcs.SaveManager)()
+end __iife()
+
+local Toggles = Library.Toggles or getgenv().Toggles
+local Options = Library.Options or getgenv().Options
+
+local ScriptSettings = { notifications = true }
+local function notify(text)
+	if not ScriptSettings.notifications then return end
+	if not pcall(function() Library:Notify(text, 4) end) then warn("[Aureus] " .. text) end
+end
+
+local function build(name, fn)
+	local ok, err = pcall(fn)
+	if not ok then warn("[Aureus] " .. name .. " UI failed: " .. tostring(err)) end
+end
+
+local GOLD      = Color3.fromRGB(198, 169, 112)
+local GOLD_SOFT = Color3.fromRGB(150, 125, 82)
+local OBSIDIAN  = Color3.fromRGB(15, 15, 19)
+local BRONZE    = Color3.fromRGB(55, 49, 43)
+local PANEL     = Color3.fromRGB(25, 24, 28)
+local WHITE     = Color3.fromRGB(255, 255, 255)
+local CREAM     = Color3.fromRGB(235, 222, 194)
+
+local WINDOW_TITLE = "Aureus.lua"
+local WINDOW_W, WINDOW_H = 580, 480
+
+local REEXEC_FILE = "Aureus/reexec.json"
+local Reexec = { auto = false, stealth = false,
+	source = 'loadstring(game:HttpGet("https://raw.githubusercontent.com/AXAXAXAXAXA123/Aureus.lua/refs/heads/main/Loader"))()' }
+Reexec.save = function()
+	pcall(function()
+		if not (writefile and isfolder and makefolder) then return end
+		if not isfolder("Aureus") then makefolder("Aureus") end
+		writefile(REEXEC_FILE, game:GetService("HttpService"):JSONEncode({ auto = Reexec.auto, stealth = Reexec.stealth }))
+	end)
+end
+local function __iife()
+	local chained = false
+	pcall(function()
+		chained = getgenv().AureusChain == true
+		getgenv().AureusChain = nil
+	end)
+	if chained then
+		pcall(function()
+			if readfile and isfile and isfile(REEXEC_FILE) then
+				local d = game:GetService("HttpService"):JSONDecode(readfile(REEXEC_FILE))
+				Reexec.auto, Reexec.stealth = d.auto == true, d.stealth == true
+			end
+		end)
+	else
+		Reexec.save()
+	end
+end __iife()
+Reexec.cache = "Aureus/autoexec_cache.lua"
+Reexec.queue = function()
+	local q = queue_on_teleport or (syn and syn.queue_on_teleport) or (fluxus and fluxus.queue_on_teleport)
+	if not q then return false, "this executor has no queue_on_teleport" end
+	local src = (Reexec.source or ""):gsub("^%s+", ""):gsub("%s+$", "")
+	if src == "" then return false, "no script source set" end
+	local loader
+	if src:match("^https?://") then
+		task.spawn(function()
+			local ok, s = pcall(function() return game:HttpGet(src) end)
+			if ok and type(s) == "string" and #s > 20 then
+				pcall(function()
+					if writefile and isfolder and makefolder then
+						if not isfolder("Aureus") then makefolder("Aureus") end
+						writefile(Reexec.cache, s)
+					end
+				end)
+			end
+		end)
+		loader = ('local f = %q if isfile and isfile(f) then loadstring(readfile(f))() else loadstring(game:HttpGet(%q))() end'):format(Reexec.cache, src)
+	elseif src:find("loadstring", 1, true) or src:find("HttpGet", 1, true) then
+		loader = src
+	else
+		loader = ('loadstring(readfile(%q))()'):format(src)
+	end
+	local code = ('repeat task.wait() until game:GetService("Players").LocalPlayer '
+		.. 'local ok, d = pcall(function() return game:GetService("HttpService"):JSONDecode(readfile(%q)) end) '
+		.. 'if ok and type(d) == "table" and d.auto then getgenv().AureusChain = true %s end'):format(REEXEC_FILE, loader)
+	local ok = pcall(q, code)
+	return ok, ok and nil or "queue_on_teleport failed"
+end
+local function __iife()
+	local rawNotify = Library.Notify
+	Library.Notify = function(self, ...)
+		if Reexec.stealth then return end
+		return rawNotify(self, ...)
+	end
+end __iife()
+
+local Window = Library:CreateWindow({
+	Title = WINDOW_TITLE,
+	Center = true,
+	AutoShow = not Reexec.stealth,
+	TabPadding = 8,
+	MenuFadeTime = 0.2,
+	Size = UDim2.fromOffset(WINDOW_W, WINDOW_H),
+})
+
+local LegitbotTab = Window:AddTab("Legitbot")
+local VisualsTab  = Window:AddTab("Visuals")
+local PlayerMoveTab = Window:AddTab("Player")
+local MiscTab     = Window:AddTab("Misc")
+local PlayerTab   = Window:AddTab("PlayerList")
+local SettingsTab = Window:AddTab("Settings")
