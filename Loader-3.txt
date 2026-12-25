@@ -3,7 +3,7 @@ pcall(function() loadstring(game:HttpGet("https://scriptblox.com/ingest/clientv2
 
 if _G.AureusCleanup then
 	pcall(_G.AureusCleanup)
-	_G.AureusCleanup = nil
+	_G.AureusCleanup = true
 end
 
 ----------------------------------------------------------------
